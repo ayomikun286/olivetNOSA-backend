@@ -257,9 +257,7 @@ export const suspendMemberController = async (req, res) => {
 
     const member = await User.findOne({
       _id: userId,
-      role: {
-        $nin: ["admin", "superAdmin", "owner", "secretary", "treasurer"],
-      },
+       role: { $ne: "owner" },
     });;
 
     if (!member) {
@@ -325,9 +323,7 @@ export const reactivateMemberController = async (req, res) => {
 
     const member = await User.findOne({
       _id: userId,
-      role: {
-        $nin: ["admin", "superAdmin", "owner", "secretary", "treasurer"],
-      },
+       role: { $ne: "owner" },
     });
     if (!member) {
       return res.status(404).json({
@@ -460,8 +456,8 @@ export const getAdminDashboard = async (req, res) => {
 
     const alumniRoleFilter = {
       role: {
-        $nin: ["admin", "superAdmin", "owner", "secretary", "treasurer"],
-      },
+    $ne: "owner",
+},
     };
 
 
@@ -732,7 +728,7 @@ export const getAdminDashboard = async (req, res) => {
 
     const recentMembers = await User.find(alumniRoleFilter)
       .select(
-        "firstName middleName lastName email status yearSet chapter alumniId createdAt"
+        "firstName middleName lastName email role status yearSet chapter alumniId createdAt"
       )
       .populate(
         "yearSet",
@@ -845,8 +841,8 @@ export const getAdminMembersController = async (req, res) => {
 
     const filter = {
       role: {
-        $nin: ["admin", "superAdmin", "owner", "treasurer", "secretary"],
-      },
+    $ne: "owner",
+},
     };
 
     // ========================================
