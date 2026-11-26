@@ -57,6 +57,7 @@ router.get(
         "admin",
         "superAdmin",
         "treasurer",
+        "assistantGeneralSecretary",
         "secretary",),
     getPublishedStewardshipReports
 );

@@ -171,11 +171,7 @@ export const assignIndividualObligationToMembers = async (
   const members = await User.find({
   role: {
     $nin: [
-      "admin",
-      "superAdmin",
-      "owner",
-      "secretary",
-      "treasurer",
+     "owner"
     ],
   },
   status: "active",
