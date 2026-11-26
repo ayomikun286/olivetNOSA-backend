@@ -51,7 +51,13 @@ router.put(
 router.get(
     "/",
     protect,
-    requireRole("member", "president"),
+    requireRole(
+        "member", 
+        "president", 
+        "admin",
+        "superAdmin",
+        "treasurer",
+        "secretary",),
     getPublishedStewardshipReports
 );
 
