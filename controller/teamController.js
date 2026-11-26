@@ -8,7 +8,7 @@ const ALLOWED_TEAM_ROLES = [
     "admin",
     "treasurer",
     "secretary",
-     "superAdmin",
+    "superAdmin",
     "assistantGeneralSecretary",
 ];
 
@@ -49,6 +49,21 @@ export const createTeam = async (req, res) => {
                 success: false,
                 message: "User not found. The user must register first.",
             });
+        }
+
+        if (normalizedRole === "superAdmin") {
+            const existingSuperAdmin = await User.findOne({
+                role: "superAdmin",
+                status: "active",
+                _id: { $ne: user._id },
+            });
+
+            if (existingSuperAdmin) {
+                return res.status(409).json({
+                    success: false,
+                    message: "A Super Admin already exists. Only one Super Admin is allowed.",
+                });
+            }
         }
 
         const previousRole = user.role;
@@ -97,16 +112,16 @@ export const createTeam = async (req, res) => {
 export const getTeamMembers = async (req, res) => {
     try {
         const teamMembers = await User.find({
-           role: {
-    $in: [
-      "admin",
-      "treasurer",
-      "secretary",
-      "assistantGeneralSecretary",
-      "superAdmin",
-      "president",
-    ],
-  },
+            role: {
+                $in: [
+                    "admin",
+                    "treasurer",
+                    "secretary",
+                    "assistantGeneralSecretary",
+                    "superAdmin",
+                    "president",
+                ],
+            },
         })
             .select("firstName lastName email role status createdAt")
             .sort({ role: 1, firstName: 1 })
@@ -268,7 +283,7 @@ export const assignPresident = async (req, res) => {
                 return;
             }
 
-            
+
             // Complete the previous President's tenure.
             if (previousPresident) {
                 const previousTenure = await PresidentialTenure.findOneAndUpdate(

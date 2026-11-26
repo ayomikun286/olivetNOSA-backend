@@ -27,28 +27,16 @@ export const getTreasurerMembers = async (req, res) => {
         ).trim();
 
         const filter = {
-            role: "member",
+            role: { $nin: ["owner"] },
+            status: "active",
         };
 
-        // ACCOUNT STATUS FILTER
-        const allowedStatuses = [
-            "pending",
-            "active",
-            "suspended",
-            "inactive",
-            "deactivated",
-        ];
+        const nonFinancialMembersCount = await User.countDocuments({
+    role: { $nin: ["owner"] },
+    status: "active",
+    financialStatus: "non_financial",
+});
 
-        if (status) {
-            if (!allowedStatuses.includes(status)) {
-                return res.status(400).json({
-                    success: false,
-                    message: "Invalid member status.",
-                });
-            }
-
-            filter.status = status;
-        }
 
         // FINANCIAL STATUS FILTER
         const allowedFinancialStatuses = [
@@ -219,10 +207,13 @@ export const getTreasurerMembers = async (req, res) => {
 
             members: formattedMembers,
 
+            nonFinancialMembersCount,
+
             pagination: {
                 page,
                 limit,
                 total,
+                
                 totalPages: Math.ceil(total / limit),
             },
         });
@@ -251,7 +242,8 @@ export const getTreasurerMemberDetails = async (req, res) => {
 
         const member = await User.findOne({
             _id: userId,
-            role: "member",
+            role: { $nin: ["owner"] },
+            status: "active"
         }).select(
             "firstName middleName lastName email phone alumniId enrollmentYear graduationYear yearSet chapter status financialStatus"
         )
@@ -476,8 +468,8 @@ export const recordOfflinePayment = async (req, res) => {
 
 
             if (!updatedAssignment) {
-  throw new Error("Failed to update obligation assignment.");
-}
+                throw new Error("Failed to update obligation assignment.");
+            }
 
 
             // Recalculate the member's financial standing.
