@@ -5,12 +5,24 @@ import { createAuditLog } from "./auditLog.service.js";
 import YearSet from "../models/YearSet.js";
 import Chapter from "../models/Chapter.js";
 
+
+export const getCurrentNosaYear = () => {
+  const now = new Date();
+
+  const year = now.getFullYear();
+  const month = now.getMonth(); // January = 0, November = 10
+
+  return month >= 10 ? year + 1 : year;
+};
+
+
+
 export const assignIndividualObligationsToUser = async (
   userId,
   assignedBy = null,
   session = null
 ) => {
-  const currentYear = new Date().getFullYear();
+  const currentYear = getCurrentNosaYear();
 
   // ----------------------------------------------------------
   // GET CURRENT-YEAR ACTIVE INDIVIDUAL OBLIGATIONS
@@ -142,7 +154,9 @@ export const assignIndividualObligationToMembers = async (
   assignedBy = null,
   session = null
 ) => {
-  const currentYear = new Date().getFullYear();
+
+
+  const currentYear = getCurrentNosaYear();
 
   // ----------------------------------------------------------
   // GET CURRENT-YEAR ACTIVE INDIVIDUAL OBLIGATION

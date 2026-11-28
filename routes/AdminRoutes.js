@@ -91,6 +91,12 @@ import {
   updateGeneralSettings,
 } from "../controller/admin/adminSettings.controller.js";
 
+import {
+    previewMissingObligations,
+    reconcileMissingObligations,
+} from "../controller/admin/obligationReconciliation.controller.js";
+
+
 
 import galleryUpload from "../middleware/galleryUpload.middleware.js";
 
@@ -390,6 +396,32 @@ router.post(
   ]),
   createMemorial
 );
+
+
+
+
+
+router.get(
+    "/obligations/reconciliation/preview",
+    protect,
+     requireRole("superAdmin"),
+    previewMissingObligations
+);
+
+router.post(
+    "/obligations/reconciliation/run",
+    protect,
+    requireRole("superAdmin"),
+    reconcileMissingObligations
+);
+
+
+
+
+
+
+
+
 
 router.patch(
   "/memorials/:id",
