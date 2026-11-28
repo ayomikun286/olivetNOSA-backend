@@ -4,7 +4,7 @@ import crypto from "crypto";
 import User from "../models/User.js";
 import Payment from "../models/Payment.js";
 import ObligationAssignment from "../models/ObligationAssignment.js";
-
+import Obligation from "../models/Obligation.js";
 import { approveMember } from "../services/memberApproval.service.js";
 import { createAuditLog } from "../services/auditLog.service.js";
 import Chapter from "../models/Chapter.js";
@@ -670,51 +670,107 @@ export const getAdminDashboard = async (req, res) => {
 
 
 
-    const collectionByCategory = await Payment.aggregate([
-      {
-        $match: {
-          status: "successful",
-        },
-      },
-      {
-        $lookup: {
-          from: "obligationassignments",
-          localField: "obligationAssignment",
-          foreignField: "_id",
-          as: "assignment",
-        },
-      },
-      {
-        $unwind: "$assignment",
-      },
-      {
-        $lookup: {
-          from: "obligations",
-          localField: "assignment.obligation",
-          foreignField: "_id",
-          as: "obligation",
-        },
-      },
-      {
-        $unwind: "$obligation",
-      },
-      {
-        $group: {
-          _id: "$obligation.category",
-          amount: {
-            $sum: "$amount",
-          },
-        },
-      },
-      {
-        $project: {
-          _id: 0,
-          category: "$_id",
-          amount: 1,
-        },
-      },
-    ]);
+  const collectionByCategory = await Payment.aggregate([
+  {
+    $match: {
+      status: "successful",
+    },
+  },
 
+  // Support both combined and single payments
+  {
+    $project: {
+      allocationItems: {
+        $cond: [
+          {
+            $and: [
+              { $eq: ["$metadata.paymentType", "combined"] },
+              {
+                $gt: [
+                  { $size: { $ifNull: ["$allocations", []] } },
+                  0,
+                ],
+              },
+            ],
+          },
+          {
+            $map: {
+              input: "$allocations",
+              as: "allocation",
+              in: {
+                assignmentId: "$$allocation.obligationAssignment",
+                amount: "$$allocation.amount",
+              },
+            },
+          },
+          {
+            $cond: [
+              { $ne: ["$obligationAssignment", null] },
+              [
+                {
+                  assignmentId: "$obligationAssignment",
+                  amount: "$amount",
+                },
+              ],
+              [],
+            ],
+          },
+        ],
+      },
+    },
+  },
+
+  { $unwind: "$allocationItems" },
+
+  {
+    $lookup: {
+      from: ObligationAssignment.collection.name,
+      localField: "allocationItems.assignmentId",
+      foreignField: "_id",
+      as: "assignment",
+    },
+  },
+
+  { $unwind: "$assignment" },
+
+  {
+    $lookup: {
+      from: Obligation.collection.name,
+      localField: "assignment.obligation",
+      foreignField: "_id",
+      as: "obligation",
+    },
+  },
+
+  { $unwind: "$obligation" },
+
+  {
+    $group: {
+      _id: {
+        category: "$obligation.category",
+        type: {
+          $cond: [
+            { $eq: ["$obligation.isOptional", true] },
+            "optional",
+            "mandatory",
+          ],
+        },
+      },
+      amount: {
+        $sum: "$allocationItems.amount",
+      },
+    },
+  },
+
+  {
+    $project: {
+      _id: 0,
+      category: "$_id.category",
+      type: "$_id.type",
+      amount: 1,
+    },
+  },
+]);
 
 
 
