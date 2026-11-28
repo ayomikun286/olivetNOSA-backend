@@ -57,7 +57,7 @@ import {
 } from "../controller/admin/nosaLeadership.controller.js";
 
 
-import {createNewsEvent, getAdminNewsEvents, updateNewsEvent,deleteNewsEvent,} from "../controller/newsEvent.controller.js"
+import { createNewsEvent, getAdminNewsEvents, updateNewsEvent, deleteNewsEvent, } from "../controller/newsEvent.controller.js"
 
 import {
   getAdminLegacyLeaders,
@@ -77,7 +77,7 @@ import {
 } from "../controller/admin/websiteContent.controller.js";
 
 
-import {createTeam, getTeamMembers, suspendTeamRole, assignPresident, } from "../controller/teamController.js";
+import { createTeam, getTeamMembers, suspendTeamRole, assignPresident, } from "../controller/teamController.js";
 import {
   getAdminGallery,
   createGalleryImage,
@@ -92,8 +92,8 @@ import {
 } from "../controller/admin/adminSettings.controller.js";
 
 import {
-    previewMissingObligations,
-    reconcileMissingObligations,
+  previewMissingObligations,
+  reconcileMissingObligations,
 } from "../controller/admin/obligationReconciliation.controller.js";
 
 
@@ -101,11 +101,11 @@ import {
 import galleryUpload from "../middleware/galleryUpload.middleware.js";
 
 import {
-    getAdminPayments,
-    getAdminPaymentById,
-     recoverFailedPayment,
-     getAdminPaymentHistoryExport,
-      verifyAdminPendingPayment
+  getAdminPayments,
+  getAdminPaymentById,
+  recoverFailedPayment,
+  getAdminPaymentHistoryExport,
+  verifyAdminPendingPayment
 } from "../controller/paymentController.js";
 import upload from "../middleware/upload.middleware.js";
 import { protect } from "../middleware/authmiddleware.js";
@@ -209,8 +209,10 @@ router.patch(
   requireRole(
     "admin",
     "superAdmin",
-     "president",
-     "assistantGeneralSecretary"
+    "president",
+    "assistantGeneralSecretary",
+    "treasurer",
+    "secretary",
 
   ),
   approveMemberController
@@ -219,14 +221,14 @@ router.patch(
 router.patch(
   "/members/:userId/suspend",
   protect,
-  requireRole("admin", "superAdmin"),
+  requireRole("admin", "superAdmin", "treasurer","secretary",),
   suspendMemberController
 );
 
 router.patch(
   "/members/:userId/reactivate",
   protect,
-  requireRole("admin", "superAdmin"),
+  requireRole("admin", "superAdmin", "treasurer","secretary",),
   reactivateMemberController
 );
 
@@ -246,8 +248,10 @@ router.get(
   requireRole(
     "admin",
     "superAdmin",
-      "president",
-      "assistantGeneralSecretary"
+    "president",
+    "assistantGeneralSecretary",
+    "treasurer",
+    "secretary",
   ),
   getAdminMembersController
 );
@@ -255,14 +259,14 @@ router.get(
 router.patch(
   "/members/:userId/duplicate-review",
   protect,
-  requireRole("superAdmin"),
+  requireRole("superAdmin", "treasurer","secretary",),
   resolveDuplicateMemberController
 );
 
 router.get(
   "/members/duplicate-review",
   protect,
-  requireRole("superAdmin"),
+  requireRole("superAdmin", "treasurer","secretary",),
   getPendingDuplicateMembersController
 );
 
@@ -270,14 +274,14 @@ router.get(
 router.post(
   "/members",
   protect,
-  requireRole("admin", "superAdmin"),
+  requireRole("admin", "superAdmin", "treasurer","secretary",),
   createAdminMemberController
 );
 
 router.post(
   "/members/without-email",
   protect,
-  requireRole("admin", "superAdmin"),
+  requireRole("admin", "superAdmin", "treasurer","secretary",),
   createAdminMemberWithoutEmailController
 );
 
@@ -402,17 +406,17 @@ router.post(
 
 
 router.get(
-    "/obligations/reconciliation/preview",
-    protect,
-     requireRole("superAdmin"),
-    previewMissingObligations
+  "/obligations/reconciliation/preview",
+  protect,
+  requireRole("superAdmin"),
+  previewMissingObligations
 );
 
 router.post(
-    "/obligations/reconciliation/run",
-    protect,
-    requireRole("superAdmin"),
-    reconcileMissingObligations
+  "/obligations/reconciliation/run",
+  protect,
+  requireRole("superAdmin"),
+  reconcileMissingObligations
 );
 
 
@@ -530,62 +534,62 @@ router.delete(
 
 
 router.get(
-    "/payments",
-    protect,
-    requireRole(
-        "admin",
-        "treasurer",
-        "secretary",
-        "superAdmin"
-    ),
-    getAdminPayments
+  "/payments",
+  protect,
+  requireRole(
+    "admin",
+    "treasurer",
+    "secretary",
+    "superAdmin"
+  ),
+  getAdminPayments
 );
 
 router.get(
-    "/payments/export-history",
-    protect,
-    requireRole(
-        "admin",
-        "treasurer",
-        "secretary",
-        "superAdmin"
-    ),
-    getAdminPaymentHistoryExport
+  "/payments/export-history",
+  protect,
+  requireRole(
+    "admin",
+    "treasurer",
+    "secretary",
+    "superAdmin"
+  ),
+  getAdminPaymentHistoryExport
 );
 
 
 router.get(
-    "/payments/:paymentId",
-    protect,
-    requireRole(
-        "admin",
-        "treasurer",
-        "superAdmin",
-        "secretary"
-    ),
-    getAdminPaymentById
+  "/payments/:paymentId",
+  protect,
+  requireRole(
+    "admin",
+    "treasurer",
+    "superAdmin",
+    "secretary"
+  ),
+  getAdminPaymentById
 );
 
 
 
 router.post(
-    "/payments/:paymentId/recover",
-    protect,
-    requireRole("superAdmin"),
-    recoverFailedPayment
+  "/payments/:paymentId/recover",
+  protect,
+  requireRole("superAdmin"),
+  recoverFailedPayment
 );
 
 
 router.patch(
-    "/payments/:paymentId/verify",
-    protect,
-    requireRole(
-        "admin",
-        "treasurer",
-        "secretary",
-        "superAdmin"
-    ),
-    verifyAdminPendingPayment
+  "/payments/:paymentId/verify",
+  protect,
+  requireRole(
+    "admin",
+    "treasurer",
+    "secretary",
+    "superAdmin"
+  ),
+  verifyAdminPendingPayment
 );
 
 
@@ -712,10 +716,10 @@ router.post(
 );
 
 router.patch(
-    "/team/:id/suspend",
-    protect,
-    requireRole("admin", "superAdmin"),
-    suspendTeamRole
+  "/team/:id/suspend",
+  protect,
+  requireRole("admin", "superAdmin"),
+  suspendTeamRole
 );
 
 
@@ -929,10 +933,10 @@ router.get(
 );
 
 router.get(
-    "/treasurer/members/:userId",
-    protect,
-    requireRole("admin", "treasurer", "superAdmin"),
-    getTreasurerMemberDetails
+  "/treasurer/members/:userId",
+  protect,
+  requireRole("admin", "treasurer", "superAdmin"),
+  getTreasurerMemberDetails
 );
 
 
@@ -970,39 +974,39 @@ router.get(
 
 
 router.patch(
-    "/email-queue/jobs/:jobId/retry",
-    protect,
-    requireRole("superAdmin"),
-    retryFailedEmailJob
+  "/email-queue/jobs/:jobId/retry",
+  protect,
+  requireRole("superAdmin"),
+  retryFailedEmailJob
 );
 
 router.get(
-    "/email-queue/jobs/:jobId",
-    protect,
-    requireRole("admin", "superAdmin"),
-    getEmailJobDetails
+  "/email-queue/jobs/:jobId",
+  protect,
+  requireRole("admin", "superAdmin"),
+  getEmailJobDetails
 );
 
 router.patch(
-    "/email-queue/jobs/:jobId/cancel",
-    protect,
-    requireRole("superAdmin"),
-    cancelEmailJob
+  "/email-queue/jobs/:jobId/cancel",
+  protect,
+  requireRole("superAdmin"),
+  cancelEmailJob
 );
 
 
 router.patch(
-    "/email-queue/jobs/:jobId/mark-sent",
-    protect,
-    requireRole("superAdmin"),
-    markUncertainEmailAsSent
+  "/email-queue/jobs/:jobId/mark-sent",
+  protect,
+  requireRole("superAdmin"),
+  markUncertainEmailAsSent
 );
 
 router.patch(
-    "/email-queue/jobs/:jobId/retry-uncertain",
-    protect,
-    requireRole("superAdmin"),
-    retryUncertainEmailJob
+  "/email-queue/jobs/:jobId/retry-uncertain",
+  protect,
+  requireRole("superAdmin"),
+  retryUncertainEmailJob
 );
 
 export default router;
