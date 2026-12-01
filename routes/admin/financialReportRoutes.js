@@ -25,7 +25,7 @@ const router = express.Router();
 router.get(
   "/",
   protect,
-  requireRole("admin", "superAdmin", "treasurer",),
+  requireRole("admin", "superAdmin", "treasurer", "owner"),
   getFinancialReports
 );
 
@@ -33,7 +33,7 @@ router.get(
 router.get(
   "/:id",
   protect,
-  requireRole("admin", "superAdmin", "treasurer"),
+  requireRole("admin", "superAdmin", "treasurer", "owner"),
   getFinancialReportById
 );
 
@@ -41,7 +41,7 @@ router.get(
 router.post(
   "/",
   protect,
-  requireRole("admin", "superAdmin", "treasurer"),
+  requireRole("admin", "superAdmin", "treasurer", "owner"),
   createFinancialReport
 );
 
@@ -49,7 +49,7 @@ router.post(
 router.put(
   "/:id",
   protect,
-  requireRole("admin", "superAdmin", "treasurer",),
+  requireRole("admin", "superAdmin", "treasurer", "owner"),
   updateFinancialReport
 );
 
@@ -57,7 +57,7 @@ router.put(
 router.post(
   "/:id/publish",
   protect,
-  requireRole("admin", "superAdmin","treasurer",),
+  requireRole("admin", "superAdmin","treasurer", "owner"),
   publishFinancialReport
 );
 
@@ -65,7 +65,7 @@ router.post(
 router.post(
   "/:id/unpublish",
   protect,
-  requireRole("admin", "superAdmin" ,"treasurer"),
+  requireRole("admin", "superAdmin" ,"treasurer", "owner"),
   unpublishFinancialReport
 );
 

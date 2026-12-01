@@ -41,14 +41,14 @@ router.get(
 router.get(
   "/admin/all",
   protect,
-  requireRole("admin", "treasurer", "secretary", "superAdmin"),
+  requireRole("admin", "treasurer", "secretary", "superAdmin", "owner"),
   getAdminCalendarEvents
 );
 
 router.get(
   "/admin/:id",
   protect,
-  requireRole("admin", "treasurer", "secretary", "superAdmin"),
+  requireRole("admin", "treasurer", "secretary", "superAdmin",  "owner"),
   getAdminCalendarEventById
 );
 
@@ -56,21 +56,21 @@ router.get(
 router.post(
   "/admin",
   protect,
-  requireRole("admin", "superAdmin"),
+  requireRole("admin", "superAdmin",  "owner"),
   createCalendarEvent
 );
 
 router.put(
   "/admin/:id",
   protect,
-  requireRole("admin", "superAdmin"),
+  requireRole("admin", "superAdmin",  "owner"),
   updateCalendarEvent
 );
 
 router.delete(
   "/admin/:id",
   protect,
-  requireRole("admin", "superAdmin"),
+  requireRole("admin", "superAdmin",  "owner"),
   deleteCalendarEvent
 );
 

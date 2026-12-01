@@ -23,31 +23,31 @@ router.use(protect);
 // Admin / SuperAdmin only
 router.post(
   "/",
-  requireRole("admin", "superAdmin"),
+  requireRole("admin", "superAdmin", "owner"),
   createObligation
 );
 
 router.get(
   "/",
-  requireRole("admin", "superAdmin"),
+  requireRole("admin", "superAdmin", "owner"),
   getObligations
 );
 
 router.get(
   "/:id",
-  requireRole("admin", "superAdmin"),
+  requireRole("admin", "superAdmin",  "owner"),
   getObligation
 );
 
 router.patch(
   "/:id",
-  requireRole("admin", "superAdmin"),
+  requireRole("admin", "superAdmin",  "owner"),
   updateObligation
 );
 
 router.patch(
   "/:id/status",
-  requireRole("admin", "superAdmin"),
+  requireRole("admin", "superAdmin", "owner"),
   toggleObligationStatus
 );
 

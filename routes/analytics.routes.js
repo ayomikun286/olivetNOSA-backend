@@ -22,7 +22,7 @@ router.post(
 router.get(
   "/dashboard",
   protect,
-  requireRole("admin", "superAdmin"),
+  requireRole("admin", "superAdmin", "owner"),
   getAnalyticsDashboardData
 );
 

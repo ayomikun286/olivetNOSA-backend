@@ -35,7 +35,7 @@ router.patch(
 router.get(
     "/manage",
     protect,
-    requireRole( "treasurer", "superAdmin", "president", "admin"),
+    requireRole( "treasurer", "superAdmin", "president", "admin", "owner"),
     getAllAnnouncements
 );
 
@@ -49,7 +49,7 @@ router.get(
 router.post(
     "/",
     protect,
-    requireRole("treasurer", "superAdmin"),
+    requireRole("treasurer", "superAdmin", "owner"),
     pdfUpload.single("attachment"),
     createAnnouncement
 );
@@ -57,7 +57,7 @@ router.post(
 router.patch(
     "/:id",
     protect,
-    requireRole("treasurer", "superAdmin"),
+    requireRole("treasurer", "superAdmin", "owner"),
     pdfUpload.single("attachment"),
     updateAnnouncement
 );
@@ -65,21 +65,21 @@ router.patch(
 router.patch(
     "/:id/publish",
     protect,
-    requireRole("treasurer", "superAdmin"),
+    requireRole("treasurer", "superAdmin", "owner"),
     publishAnnouncement
 );
 
 router.patch(
     "/:id/archive",
     protect,
-    requireRole("treasurer", "superAdmin"),
+    requireRole("treasurer", "superAdmin", "owner"),
     archiveAnnouncement
 );
 
 router.patch(
     "/:id/restore",
     protect,
-    requireRole("treasurer", "superAdmin"),
+    requireRole("treasurer", "superAdmin", "owner"),
     restoreAnnouncement
 );
 
@@ -87,7 +87,7 @@ router.patch(
 router.delete(
     "/:id",
     protect,
-    requireRole("superAdmin"),
+    requireRole("superAdmin", "owner"),
     deleteAnnouncement
 );
 

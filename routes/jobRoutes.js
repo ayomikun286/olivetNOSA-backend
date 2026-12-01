@@ -37,28 +37,28 @@ router.get(
 router.get(
   "/",
   protect,
-  requireRole("admin", "superAdmin"),
+  requireRole("admin", "superAdmin", "owner"),
   getAllJobs
 );
 
 router.post(
   "/",
   protect,
-  requireRole("admin", "superAdmin"),
+  requireRole("admin", "superAdmin", "owner"),
   createJob
 );
 
 router.patch(
   "/:jobId",
   protect,
-  requireRole("admin", "superAdmin"),
+  requireRole("admin", "superAdmin", "owner"),
   updateJob
 );
 
 router.delete(
   "/:jobId",
   protect,
-  requireRole("admin", "superAdmin"),
+  requireRole("admin", "superAdmin", "owner"),
   deleteJob
 );
 // ==================================================================//

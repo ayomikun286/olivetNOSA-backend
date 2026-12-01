@@ -142,7 +142,8 @@ router.get(
   protect,
   requireRole(
     "admin",
-    "superAdmin"
+    "superAdmin",
+     "owner"
   ),
   getAdminMemorialSubmissions
 );
@@ -153,7 +154,8 @@ router.get(
   protect,
   requireRole(
     "admin",
-    "superAdmin"
+    "superAdmin",
+     "owner"
   ),
   getAdminMemorialSubmissionById
 );
@@ -164,7 +166,8 @@ router.patch(
   protect,
   requireRole(
     "admin",
-    "superAdmin"
+    "superAdmin",
+     "owner"
   ),
   reviewMemorialSubmission
 );
@@ -188,7 +191,8 @@ router.get(
     "admin",
     "treasurer",
     "secretary",
-    "superAdmin"
+    "superAdmin",
+     "owner"
   ),
   getAdminDashboard
 );
@@ -213,6 +217,7 @@ router.patch(
     "assistantGeneralSecretary",
     "treasurer",
     "secretary",
+     "owner"
 
   ),
   approveMemberController
@@ -221,14 +226,14 @@ router.patch(
 router.patch(
   "/members/:userId/suspend",
   protect,
-  requireRole("admin", "superAdmin", "treasurer","secretary",),
+  requireRole("admin", "superAdmin", "treasurer","secretary", "owner"),
   suspendMemberController
 );
 
 router.patch(
   "/members/:userId/reactivate",
   protect,
-  requireRole("admin", "superAdmin", "treasurer","secretary",),
+  requireRole("admin", "superAdmin", "treasurer","secretary", "owner"),
   reactivateMemberController
 );
 
@@ -236,7 +241,7 @@ router.patch(
 router.delete(
   "/members/:userId",
   protect,
-  requireRole("admin", "superAdmin"),
+  requireRole("admin", "superAdmin", "owner"),
   deleteMemberController
 );
 
@@ -252,6 +257,7 @@ router.get(
     "assistantGeneralSecretary",
     "treasurer",
     "secretary",
+     "owner"
   ),
   getAdminMembersController
 );
@@ -259,14 +265,14 @@ router.get(
 router.patch(
   "/members/:userId/duplicate-review",
   protect,
-  requireRole("superAdmin", "treasurer","secretary",),
+  requireRole("superAdmin", "treasurer","secretary", "owner"),
   resolveDuplicateMemberController
 );
 
 router.get(
   "/members/duplicate-review",
   protect,
-  requireRole("superAdmin", "treasurer","secretary",),
+  requireRole("superAdmin", "treasurer","secretary", "owner"),
   getPendingDuplicateMembersController
 );
 
@@ -274,14 +280,14 @@ router.get(
 router.post(
   "/members",
   protect,
-  requireRole("admin", "superAdmin", "treasurer","secretary",),
+  requireRole("admin", "superAdmin", "treasurer","secretary", "owner"),
   createAdminMemberController
 );
 
 router.post(
   "/members/without-email",
   protect,
-  requireRole("admin", "superAdmin", "treasurer","secretary",),
+  requireRole("admin", "superAdmin", "treasurer","secretary", "owner"),
   createAdminMemberWithoutEmailController
 );
 
@@ -306,7 +312,8 @@ router.get(
     "admin",
     "treasurer",
     "secretary",
-    "superAdmin"
+    "superAdmin",
+     "owner"
   ),
   getAdminNewsEvents
 );
@@ -319,7 +326,8 @@ router.post(
     "admin",
     "treasurer",
     "secretary",
-    "superAdmin"
+    "superAdmin",
+     "owner"
   ),
   createNewsEvent
 );
@@ -333,7 +341,8 @@ router.patch(
     "admin",
     "treasurer",
     "secretary",
-    "superAdmin"
+    "superAdmin",
+     "owner"
   ),
   updateNewsEvent
 );
@@ -343,7 +352,8 @@ router.delete(
   protect,
   requireRole(
     "admin",
-    "superAdmin"
+    "superAdmin",
+     "owner"
   ),
   deleteNewsEvent
 );
@@ -366,7 +376,8 @@ router.get(
   protect,
   requireRole(
     "admin",
-    "superAdmin"
+    "superAdmin",
+     "owner"
   ),
   getAdminMemorials
 );
@@ -376,7 +387,8 @@ router.get(
   protect,
   requireRole(
     "admin",
-    "superAdmin"
+    "superAdmin",
+     "owner"
   ),
   getAdminMemorialById
 );
@@ -386,7 +398,8 @@ router.post(
   protect,
   requireRole(
     "admin",
-    "superAdmin"
+    "superAdmin",
+     "owner"
   ),
   memorialUpload.fields([
     {
@@ -408,14 +421,14 @@ router.post(
 router.get(
   "/obligations/reconciliation/preview",
   protect,
-  requireRole("superAdmin"),
+  requireRole("superAdmin", "owner"),
   previewMissingObligations
 );
 
 router.post(
   "/obligations/reconciliation/run",
   protect,
-  requireRole("superAdmin"),
+  requireRole("superAdmin", "owner"),
   reconcileMissingObligations
 );
 
@@ -432,7 +445,8 @@ router.patch(
   protect,
   requireRole(
     "admin",
-    "superAdmin"
+    "superAdmin",
+    "owner"
   ),
   memorialUpload.fields([
     {
@@ -452,7 +466,8 @@ router.delete(
   protect,
   requireRole(
     "admin",
-    "superAdmin"
+    "superAdmin",
+    "owner"
   ),
   deleteMemorial
 );
@@ -476,7 +491,8 @@ router.get(
   protect,
   requireRole(
     "admin",
-    "superAdmin"
+    "superAdmin",
+     "owner"
   ),
   getAdminCalendarEvents
 );
@@ -486,7 +502,8 @@ router.get(
   protect,
   requireRole(
     "admin",
-    "superAdmin"
+    "superAdmin",
+     "owner"
   ),
   getAdminCalendarEventById
 );
@@ -496,7 +513,8 @@ router.post(
   protect,
   requireRole(
     "admin",
-    "superAdmin"
+    "superAdmin",
+     "owner"
   ),
   createCalendarEvent
 );
@@ -506,7 +524,8 @@ router.patch(
   protect,
   requireRole(
     "admin",
-    "superAdmin"
+    "superAdmin",
+     "owner"
   ),
   updateCalendarEvent
 );
@@ -516,7 +535,8 @@ router.delete(
   protect,
   requireRole(
     "admin",
-    "superAdmin"
+    "superAdmin",
+     "owner"
   ),
   deleteCalendarEvent
 );
@@ -540,7 +560,8 @@ router.get(
     "admin",
     "treasurer",
     "secretary",
-    "superAdmin"
+    "superAdmin",
+     "owner"
   ),
   getAdminPayments
 );
@@ -552,7 +573,8 @@ router.get(
     "admin",
     "treasurer",
     "secretary",
-    "superAdmin"
+    "superAdmin",
+     "owner"
   ),
   getAdminPaymentHistoryExport
 );
@@ -565,7 +587,8 @@ router.get(
     "admin",
     "treasurer",
     "superAdmin",
-    "secretary"
+    "secretary",
+     "owner"
   ),
   getAdminPaymentById
 );
@@ -575,7 +598,7 @@ router.get(
 router.post(
   "/payments/:paymentId/recover",
   protect,
-  requireRole("superAdmin"),
+  requireRole("superAdmin", "owner"),
   recoverFailedPayment
 );
 
@@ -587,7 +610,8 @@ router.patch(
     "admin",
     "treasurer",
     "secretary",
-    "superAdmin"
+    "superAdmin",
+     "owner"
   ),
   verifyAdminPendingPayment
 );
@@ -607,7 +631,7 @@ router.patch(
 router.get(
   "/audit-logs",
   protect,
-  requireRole("admin", "superAdmin"),
+  requireRole("admin", "superAdmin", "owner"),
   getAdminAuditLogs
 );
 // ===========================================//
@@ -623,14 +647,14 @@ router.get(
 router.get(
   "/gallery",
   protect,
-  requireRole("admin", "superAdmin"),
+  requireRole("admin", "superAdmin", "owner"),
   getAdminGallery
 );
 
 router.post(
   "/gallery",
   protect,
-  requireRole("admin", "superAdmin"),
+  requireRole("admin", "superAdmin", "owner"),
   galleryUpload.array("images", 50),
   createGalleryImage
 );
@@ -638,7 +662,7 @@ router.post(
 router.patch(
   "/gallery/:id",
   protect,
-  requireRole("admin", "superAdmin"),
+  requireRole("admin", "superAdmin", "owner"),
   galleryUpload.single("image"),
   updateGalleryImage
 );
@@ -646,7 +670,7 @@ router.patch(
 router.delete(
   "/gallery/:id",
   protect,
-  requireRole("admin", "superAdmin"),
+  requireRole("admin", "superAdmin", "owner"),
   deleteGalleryImage
 );
 
@@ -657,35 +681,35 @@ router.delete(
 router.get(
   "/albums",
   protect,
-  requireRole("admin", "superAdmin"),
+  requireRole("admin", "superAdmin", "owner"),
   getAdminAlbums
 );
 
 router.get(
   "/albums/:albumId",
   protect,
-  requireRole("admin", "superAdmin"),
+  requireRole("admin", "superAdmin", "owner"),
   getAdminAlbumById
 );
 
 router.post(
   "/albums",
   protect,
-  requireRole("admin", "superAdmin"),
+  requireRole("admin", "superAdmin", "owner"),
   createAlbum
 );
 
 router.patch(
   "/albums/:albumId",
   protect,
-  requireRole("admin", "superAdmin"),
+  requireRole("admin", "superAdmin", "owner"),
   updateAlbum
 );
 
 router.delete(
   "/albums/:albumId",
   protect,
-  requireRole("admin", "superAdmin"),
+  requireRole("admin", "superAdmin", "owner"),
   deleteAlbum
 );
 // =========================================================//
@@ -704,21 +728,21 @@ router.delete(
 router.get(
   "/team",
   protect,
-  requireRole("admin", "superAdmin"),
+  requireRole("admin", "superAdmin",  "owner"),
   getTeamMembers
 );
 
 router.post(
   "/team",
   protect,
-  requireRole("admin", "superAdmin"),
+  requireRole("admin", "superAdmin", "owner"),
   createTeam
 );
 
 router.patch(
   "/team/:id/suspend",
   protect,
-  requireRole("admin", "superAdmin"),
+  requireRole("admin", "superAdmin", "owner"),
   suspendTeamRole
 );
 
@@ -726,7 +750,7 @@ router.patch(
 router.patch(
   "/team/president",
   protect,
-  requireRole("superAdmin"),
+  requireRole("superAdmin", "owner"),
   assignPresident
 );
 // ===================================================///
@@ -745,14 +769,14 @@ router.patch(
 router.get(
   "/settings/general",
   protect,
-  requireRole("admin", "superAdmin"),
+  requireRole("admin", "superAdmin", "owner"),
   getGeneralSettings
 );
 
 router.patch(
   "/settings/general",
   protect,
-  requireRole("admin", "superAdmin"),
+  requireRole("admin", "superAdmin", "owner"),
   updateGeneralSettings
 );
 // ==========================================================//
@@ -771,28 +795,28 @@ router.patch(
 router.get(
   "/website-content/:pageKey",
   protect,
-  requireRole("admin", "superAdmin"),
+  requireRole("admin", "superAdmin", "owner"),
   getAdminWebsiteContent
 );
 
 router.put(
   "/website-content/:pageKey/draft",
   protect,
-  requireRole("admin", "superAdmin"),
+  requireRole("admin", "superAdmin", "owner"),
   saveWebsiteContentDraft
 );
 
 router.post(
   "/website-content/:pageKey/publish",
   protect,
-  requireRole("admin", "superAdmin"),
+  requireRole("admin", "superAdmin", "owner"),
   publishWebsiteContent
 );
 
 router.post(
   "/website-content/upload-image",
   protect,
-  requireRole("admin", "superAdmin"),
+  requireRole("admin", "superAdmin",  "owner"),
   galleryUpload.single("image"),
   uploadWebsiteContentImage
 );
@@ -809,21 +833,21 @@ router.post(
 router.get(
   "/legacy-leaders",
   protect,
-  requireRole("admin", "superAdmin"),
+  requireRole("admin", "superAdmin",  "owner"),
   getAdminLegacyLeaders
 );
 
 router.get(
   "/legacy-leaders/:id",
   protect,
-  requireRole("admin", "superAdmin"),
+  requireRole("admin", "superAdmin", "owner"),
   getAdminLegacyLeaderById
 );
 
 router.post(
   "/legacy-leaders",
   protect,
-  requireRole("admin", "superAdmin"),
+  requireRole("admin", "superAdmin",  "owner"),
   galleryUpload.single("portrait"),
   createLegacyLeader
 );
@@ -831,7 +855,7 @@ router.post(
 router.patch(
   "/legacy-leaders/:id",
   protect,
-  requireRole("admin", "superAdmin"),
+  requireRole("admin", "superAdmin", "owner"),
   galleryUpload.single("portrait"),
   updateLegacyLeader
 );
@@ -839,7 +863,7 @@ router.patch(
 router.delete(
   "/legacy-leaders/:id",
   protect,
-  requireRole("admin", "superAdmin"),
+  requireRole("admin", "superAdmin", "owner"),
   deleteLegacyLeader
 );
 // ===========================================================//
@@ -851,7 +875,7 @@ router.delete(
 router.post(
   "/year-sets",
   protect,
-  requireRole("admin", "superAdmin"),
+  requireRole("admin", "superAdmin", "owner"),
   createYearSet
 );
 
@@ -864,21 +888,21 @@ router.post(
 router.get(
   "/nosa-leaders",
   protect,
-  requireRole("admin", "superAdmin"),
+  requireRole("admin", "superAdmin", "owner"),
   getAdminNOSALeaders
 );
 
 router.get(
   "/nosa-leaders/:id",
   protect,
-  requireRole("admin", "superAdmin"),
+  requireRole("admin", "superAdmin",  "owner"),
   getAdminNOSALeaderById
 );
 
 router.post(
   "/nosa-leaders",
   protect,
-  requireRole("admin", "superAdmin"),
+  requireRole("admin", "superAdmin",  "owner"),
   galleryUpload.single("image"),
   createNOSALeader
 );
@@ -886,7 +910,7 @@ router.post(
 router.patch(
   "/nosa-leaders/:id",
   protect,
-  requireRole("admin", "superAdmin"),
+  requireRole("admin", "superAdmin", "owner"),
   galleryUpload.single("image"),
   updateNOSALeader
 );
@@ -894,7 +918,7 @@ router.patch(
 router.delete(
   "/nosa-leaders/:id",
   protect,
-  requireRole("admin", "superAdmin"),
+  requireRole("admin", "superAdmin",  "owner"),
   deleteNOSALeader
 );
 
@@ -906,21 +930,21 @@ router.delete(
 router.get(
   "/donations/summary",
   protect,
-  requireRole("admin", "superAdmin", "treasurer"),
+  requireRole("admin", "superAdmin", "treasurer",  "owner"),
   getAdminDonationSummary
 );
 
 router.get(
   "/donations",
   protect,
-  requireRole("admin", "superAdmin", "treasurer"),
+  requireRole("admin", "superAdmin", "treasurer",  "owner"),
   getAdminDonations
 );
 
 router.get(
   "/donations/:donationId",
   protect,
-  requireRole("admin", "superAdmin", "treasurer"),
+  requireRole("admin", "superAdmin", "treasurer",  "owner"),
   getAdminDonationById
 );
 
@@ -928,14 +952,14 @@ router.get(
 router.get(
   "/treasurer/members",
   protect,
-  requireRole("admin", "treasurer", "superAdmin"),
+  requireRole("admin", "treasurer", "superAdmin", "owner"),
   getTreasurerMembers
 );
 
 router.get(
   "/treasurer/members/:userId",
   protect,
-  requireRole("admin", "treasurer", "superAdmin"),
+  requireRole("admin", "treasurer", "superAdmin", "owner"),
   getTreasurerMemberDetails
 );
 
@@ -943,7 +967,7 @@ router.get(
 router.post(
   "/treasurer/payments/offline",
   protect,
-  requireRole("admin", "treasurer", "superAdmin"),
+  requireRole("admin", "treasurer", "superAdmin",  "owner"),
   recordOfflinePayment
 );
 
@@ -954,21 +978,21 @@ router.post(
 router.get(
   "/email-queue/summary",
   protect,
-  requireRole("admin", "superAdmin"),
+  requireRole("admin", "superAdmin",  "owner"),
   getEmailQueueSummary
 );
 
 router.get(
   "/email-queue/jobs",
   protect,
-  requireRole("admin", "superAdmin"),
+  requireRole("admin", "superAdmin",  "owner"),
   getAdminEmailJobs
 );
 
 router.get(
   "/email-queue/runs",
   protect,
-  requireRole("admin", "superAdmin"),
+  requireRole("admin", "superAdmin",  "owner"),
   getEmailQueueRuns
 );
 
@@ -976,21 +1000,21 @@ router.get(
 router.patch(
   "/email-queue/jobs/:jobId/retry",
   protect,
-  requireRole("superAdmin"),
+  requireRole("superAdmin",  "owner"),
   retryFailedEmailJob
 );
 
 router.get(
   "/email-queue/jobs/:jobId",
   protect,
-  requireRole("admin", "superAdmin"),
+  requireRole("admin", "superAdmin",  "owner"),
   getEmailJobDetails
 );
 
 router.patch(
   "/email-queue/jobs/:jobId/cancel",
   protect,
-  requireRole("superAdmin"),
+  requireRole("superAdmin",  "owner"),
   cancelEmailJob
 );
 
@@ -998,14 +1022,14 @@ router.patch(
 router.patch(
   "/email-queue/jobs/:jobId/mark-sent",
   protect,
-  requireRole("superAdmin"),
+  requireRole("superAdmin",  "owner"),
   markUncertainEmailAsSent
 );
 
 router.patch(
   "/email-queue/jobs/:jobId/retry-uncertain",
   protect,
-  requireRole("superAdmin"),
+  requireRole("superAdmin",  "owner"),
   retryUncertainEmailJob
 );
 

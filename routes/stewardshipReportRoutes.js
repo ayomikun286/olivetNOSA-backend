@@ -25,7 +25,7 @@ const router = express.Router();
 router.post(
     "/",
     protect,
-    requireRole("president", "superAdmin"),
+    requireRole("president", "superAdmin", "owner"),
     pdfUpload.single("pdf"),
     createStewardshipReport
 );
@@ -34,7 +34,7 @@ router.post(
 router.get(
     "/president",
     protect,
-    requireRole("president"),
+    requireRole("president", "superAdmin", "owner"),
     getPresidentStewardshipReports
 );
 
@@ -42,7 +42,7 @@ router.get(
 router.put(
     "/:id",
     protect,
-    requireRole("president","admin", "superAdmin"),
+    requireRole("president","admin", "superAdmin", "owner"),
     pdfUpload.single("pdf"),
     updateStewardshipReport
 );
@@ -58,7 +58,7 @@ router.get(
         "superAdmin",
         "treasurer",
         "assistantGeneralSecretary",
-        "secretary",),
+        "secretary", "owner"),
     getPublishedStewardshipReports
 );
 
@@ -68,7 +68,7 @@ router.get(
 router.get(
     "/admin",
     protect,
-    requireRole("superAdmin"),
+    requireRole("superAdmin", "owner","admin"),
     getAdminStewardshipReports
 );
 
@@ -76,7 +76,7 @@ router.get(
 router.patch(
     "/admin/presidents/:presidentId/archive",
     protect,
-    requireRole("superAdmin"),
+    requireRole("superAdmin", "owner","admin"),
     archivePresidentStewardshipReports
 );
 
@@ -84,7 +84,7 @@ router.patch(
 router.patch(
     "/admin/presidents/:presidentId/restore",
     protect,
-    requireRole("superAdmin"),
+    requireRole("superAdmin", "owner","admin"),
     restorePresidentStewardshipReports
 );
 
@@ -93,7 +93,7 @@ router.patch(
 router.get(
     "/admin/presidents",
     protect,
-    requireRole("superAdmin"),
+    requireRole("superAdmin", "owner","admin"),
     getStewardshipPresidents
 );
 

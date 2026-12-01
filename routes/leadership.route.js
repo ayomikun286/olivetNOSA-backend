@@ -27,7 +27,8 @@ router.get(
   protect,
   requireRole(
     "admin",
-    "superAdmin"
+    "superAdmin",
+     "owner"
   ),
   getAdminYearSets
 );
@@ -37,7 +38,8 @@ router.get(
   protect,
   requireRole(
     "admin",
-    "superAdmin"
+    "superAdmin",
+     "owner"
   ),
   getAdminYearSetById
 );
@@ -56,7 +58,8 @@ router.get(
   protect,
   requireRole(
     "admin",
-    "superAdmin"
+    "superAdmin",
+     "owner"
   ),
   getAdminChapters
 );
@@ -66,7 +69,8 @@ router.get(
   protect,
   requireRole(
     "admin",
-    "superAdmin"
+    "superAdmin",
+     "owner"
   ),
   getAdminChapterById
 );
@@ -87,7 +91,8 @@ router.post(
   protect,
   requireRole(
     "admin",
-    "superAdmin"
+    "superAdmin",
+     "owner"
   ),
   (req, res, next) => {
     req.body.yearSetId = req.params.id;
@@ -106,7 +111,8 @@ router.post(
   protect,
   requireRole(
     "admin",
-    "superAdmin"
+    "superAdmin",
+     "owner"
   ),
   (req, res, next) => {
     req.body.chapterId = req.params.id;
