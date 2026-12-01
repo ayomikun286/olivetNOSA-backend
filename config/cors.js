@@ -3,6 +3,10 @@ const allowedOrigins = [
     "https://www.olivetbhsnosa.org",
 ];
 
+if (process.env.NODE_ENV !== "production") {
+    allowedOrigins.push("http://localhost:5173");
+}
+
 export const corsOptions = {
     origin: (origin, callback) => {
         if (!origin || allowedOrigins.includes(origin)) {
