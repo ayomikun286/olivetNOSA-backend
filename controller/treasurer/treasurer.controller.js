@@ -9,6 +9,7 @@ import { createAuditLog } from "../../services/auditLog.service.js";
 const escapeRegex = (value) =>
     value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
+
 export const getTreasurerMembers = async (req, res) => {
     try {
         const page = Math.max(Number(req.query.page) || 1, 1);
@@ -21,24 +22,21 @@ export const getTreasurerMembers = async (req, res) => {
         const skip = (page - 1) * limit;
 
         const search = String(req.query.search || "").trim();
-        const status = String(req.query.status || "").trim();
         const financialStatus = String(
             req.query.financialStatus || ""
         ).trim();
 
-        const filter = {
+        // All active users whose financial records are managed by the Treasurer.
+        // This filter is independent of pagination, search and financial status.
+        const activeUserFilter = {
             role: { $nin: ["owner"] },
             status: "active",
         };
 
-        const nonFinancialMembersCount = await User.countDocuments({
-    role: { $nin: ["owner"] },
-    status: "active",
-    financialStatus: "non_financial",
-});
+        // Table filter: starts with all active non-owner users.
+        const filter = { ...activeUserFilter };
 
-
-        // FINANCIAL STATUS FILTER
+        // Validate financial status filter.
         const allowedFinancialStatuses = [
             "financial",
             "non_financial",
@@ -55,7 +53,7 @@ export const getTreasurerMembers = async (req, res) => {
             filter.financialStatus = financialStatus;
         }
 
-        // MEMBER SEARCH
+        // Member search.
         if (search) {
             const regex = new RegExp(escapeRegex(search), "i");
 
@@ -69,8 +67,15 @@ export const getTreasurerMembers = async (req, res) => {
             ];
         }
 
-        // FETCH MEMBERS
-        const [members, total] = await Promise.all([
+        // Fetch paginated members and dashboard-wide counts/totals.
+        const [
+            members,
+            total,
+            totalMembers,
+            nonFinancialMembersCount,
+            financialTotals,
+        ] = await Promise.all([
+            // Paginated table records.
             User.find(filter)
                 .select(
                     "firstName middleName lastName email phone alumniId enrollmentYear graduationYear status financialStatus isEmailVerified yearSet chapter createdAt"
@@ -83,9 +88,95 @@ export const getTreasurerMembers = async (req, res) => {
                 .lean(),
 
             User.countDocuments(filter),
+
+            // All active non-owner users, regardless of table filters.
+            User.countDocuments(activeUserFilter),
+
+            // All active non-owner users who are non-financial.
+            User.countDocuments({
+                ...activeUserFilter,
+                financialStatus: "non_financial",
+            }),
+
+            // Dashboard-wide financial aggregation.
+            ObligationAssignment.aggregate([
+                {
+                    $lookup: {
+                        from: User.collection.name,
+                        localField: "user",
+                        foreignField: "_id",
+                        as: "treasurerUser",
+                    },
+                },
+                {
+                    $unwind: "$treasurerUser",
+                },
+                {
+                    $match: {
+                        "treasurerUser.role": {
+                            $nin: ["owner"],
+                        },
+                        "treasurerUser.status": "active",
+                    },
+                },
+                {
+                    // First calculate totals per user.
+                    $group: {
+                        _id: "$user",
+
+                        totalDue: {
+                            $sum: {
+                                $ifNull: ["$amountDue", 0],
+                            },
+                        },
+
+                        totalPaid: {
+                            $sum: {
+                                $ifNull: ["$amountPaid", 0],
+                            },
+                        },
+                    },
+                },
+                {
+                    // Then combine every user's financial summary.
+                    $group: {
+                        _id: null,
+
+                        totalDue: {
+                            $sum: "$totalDue",
+                        },
+
+                        totalPaid: {
+                            $sum: "$totalPaid",
+                        },
+
+                        outstandingBalance: {
+                            $sum: {
+                                $max: [
+                                    0,
+                                    {
+                                        $subtract: [
+                                            "$totalDue",
+                                            "$totalPaid",
+                                        ],
+                                    },
+                                ],
+                            },
+                        },
+                    },
+                },
+                {
+                    $project: {
+                        _id: 0,
+                        totalDue: 1,
+                        totalPaid: 1,
+                        outstandingBalance: 1,
+                    },
+                },
+            ]),
         ]);
 
-        // FETCH FINANCIAL SUMMARIES FOR CURRENT PAGE
+        // Financial summaries for members on the current table page.
         const memberIds = members.map((member) => member._id);
 
         const financialSummaries = memberIds.length
@@ -161,7 +252,12 @@ export const getTreasurerMembers = async (req, res) => {
                         outstandingBalance: {
                             $max: [
                                 0,
-                                { $subtract: ["$totalDue", "$totalPaid"] },
+                                {
+                                    $subtract: [
+                                        "$totalDue",
+                                        "$totalPaid",
+                                    ],
+                                },
                             ],
                         },
 
@@ -174,7 +270,7 @@ export const getTreasurerMembers = async (req, res) => {
             ])
             : [];
 
-        // MAP FINANCIAL SUMMARIES TO MEMBERS
+        // Map individual financial summaries to table members.
         const summaryMap = new Map(
             financialSummaries.map((summary) => [
                 summary._id.toString(),
@@ -192,28 +288,45 @@ export const getTreasurerMembers = async (req, res) => {
                     totalAssignments: summary?.totalAssignments || 0,
                     totalDue: summary?.totalDue || 0,
                     totalPaid: summary?.totalPaid || 0,
-                    outstandingBalance: summary?.outstandingBalance || 0,
+                    outstandingBalance:
+                        summary?.outstandingBalance || 0,
 
                     paidAssignments: summary?.paidAssignments || 0,
-                    partialAssignments: summary?.partialAssignments || 0,
-                    pendingAssignments: summary?.pendingAssignments || 0,
-                    overdueAssignments: summary?.overdueAssignments || 0,
+                    partialAssignments:
+                        summary?.partialAssignments || 0,
+                    pendingAssignments:
+                        summary?.pendingAssignments || 0,
+                    overdueAssignments:
+                        summary?.overdueAssignments || 0,
                 },
             };
         });
+
+        const totals = financialTotals[0] || {
+            totalDue: 0,
+            totalPaid: 0,
+            outstandingBalance: 0,
+        };
 
         return res.status(200).json({
             success: true,
 
             members: formattedMembers,
 
-            nonFinancialMembersCount,
+            // Dashboard-wide figures. Never affected by table filters.
+            dashboardSummary: {
+                totalMembers,
+                totalCollected: totals.totalPaid || 0,
+                outstandingBalance:
+                    totals.outstandingBalance || 0,
+                nonFinancialMembersCount,
+            },
 
+            // Existing pagination information.
             pagination: {
                 page,
                 limit,
                 total,
-                
                 totalPages: Math.ceil(total / limit),
             },
         });
@@ -226,6 +339,7 @@ export const getTreasurerMembers = async (req, res) => {
         });
     }
 };
+
 
 
 

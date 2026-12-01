@@ -42,7 +42,7 @@ router.get(
 router.put(
     "/:id",
     protect,
-    requireRole("president"),
+    requireRole("president","admin", "superAdmin"),
     pdfUpload.single("pdf"),
     updateStewardshipReport
 );

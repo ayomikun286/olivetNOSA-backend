@@ -18,7 +18,7 @@ import {
 
 const isApprovedUser = (req) => req.user?.status === "active";
 
-const canManageAnnouncements = (req) => ["treasurer", "superAdmin"].includes(req.user?.role);
+const canManageAnnouncements = (req) => ["treasurer", "superAdmin","president","admin"].includes(req.user?.role);
 
 const isSuperAdmin = (req) => req.user?.role === "superAdmin";
 

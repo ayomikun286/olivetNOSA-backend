@@ -203,6 +203,27 @@ export const updateStewardshipReport = async (req, res) => {
             });
         }
 
+        const isSuperAdmin = req.user.role === "superAdmin";
+const isPresident = req.user.role === "president";
+
+if (
+    !isSuperAdmin &&
+    isPresident &&
+    report.president?.toString() !== req.user._id.toString()
+) {
+    return res.status(403).json({
+        success: false,
+        message: "You are not authorized to edit this stewardship report.",
+    });
+}
+
+if (!isSuperAdmin && !isPresident) {
+    return res.status(403).json({
+        success: false,
+        message: "You are not authorized to edit this stewardship report.",
+    });
+}
+
         const {
             title,
             reportingMonth,

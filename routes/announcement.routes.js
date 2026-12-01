@@ -35,7 +35,7 @@ router.patch(
 router.get(
     "/manage",
     protect,
-    requireRole( "treasurer", "superAdmin"),
+    requireRole( "treasurer", "superAdmin", "president", "admin"),
     getAllAnnouncements
 );
 
