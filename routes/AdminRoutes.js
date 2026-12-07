@@ -1,5 +1,23 @@
 import express from "express";
 
+import User from "../models/User.js";
+
+import {
+  Document,
+  Packer,
+  Paragraph,
+  Table,
+  TableRow,
+  TableCell,
+  TextRun,
+  HeadingLevel,
+  WidthType,
+  AlignmentType,
+  BorderStyle,
+  ShadingType,
+} from "docx";
+
+
 
 import {
   approveMemberController,
@@ -291,11 +309,483 @@ router.post(
   createAdminMemberWithoutEmailController
 );
 
+
+
+// ========================================
+// NOSA ALUMNI EMAIL DIRECTORY EXPORT
+// SUPER ADMIN ONLY
+// ========================================
+
+const escapeHTML = (value) =>
+  String(value ?? "").replace(/[&<>"']/g, (char) => ({
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+    "'": "&#39;",
+  })[char]);
+
+
+const escapeCSV = (value) => {
+  let safeValue = String(value ?? "");
+
+  // Prevent spreadsheet formula injection
+  if (/^[\s]*[=+\-@\t\r]/.test(safeValue)) {
+    safeValue = `'${safeValue}`;
+  }
+
+  return `"${safeValue.replace(/"/g, '""')}"`;
+};
+
+
+router.get(
+  "/export-email-directory",
+  protect,
+  requireRole("superAdmin"),
+  async (req, res) => {
+    try {
+      const { format } = req.query;
+
+      if (!["csv", "word"].includes(format)) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid format. Choose csv or word.",
+        });
+      }
+
+      // Retrieve active, verified accounts
+      const users = await User.find({
+        status: "active",
+        isEmailVerified: true,
+        email: {
+          $type: "string",
+          $regex: /\S/,
+        },
+      })
+        .select("firstName lastName email")
+        .lean();
+
+      // Validate and remove duplicate email addresses
+      const emailMap = new Map();
+
+      for (const user of users) {
+        const email = user.email?.trim().toLowerCase();
+
+        const validEmail =
+          /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email || "");
+
+        if (
+          validEmail &&
+          user.firstName?.trim() &&
+          user.lastName?.trim()
+        ) {
+          if (!emailMap.has(email)) {
+            emailMap.set(email, {
+              firstName: user.firstName.trim(),
+              lastName: user.lastName.trim(),
+              email,
+            });
+          }
+        }
+      }
+
+      const alumni = [...emailMap.values()].sort((a, b) =>
+        a.lastName.localeCompare(b.lastName)
+      );
+
+      if (!alumni.length) {
+        return res.status(404).json({
+          success: false,
+          message: "No eligible alumni records found.",
+        });
+      }
+
+      const date = new Date().toISOString().slice(0, 10);
+
+      res.set({
+        "Cache-Control": "no-store",
+        "X-Content-Type-Options": "nosniff",
+      });
+
+      // ========================================
+      // CSV DOWNLOAD
+      // ========================================
+
+      if (format === "csv") {
+        const csvRows = [
+          ["First Name", "Last Name", "Email"]
+            .map(escapeCSV)
+            .join(","),
+
+          ...alumni.map((person) =>
+            [
+              person.firstName,
+              person.lastName,
+              person.email,
+            ]
+              .map(escapeCSV)
+              .join(",")
+          ),
+        ];
+
+        const csvContent =
+          "\uFEFF" + csvRows.join("\r\n");
+
+        res.set({
+          "Content-Type": "text/csv; charset=utf-8",
+          "Content-Disposition":
+            `attachment; filename="NOSA_Alumni_Email_List_${date}.csv"`,
+        });
+
+        return res.status(200).send(csvContent);
+      }
+
+      // ========================================
+      // WORD-COMPATIBLE DOCUMENT DOWNLOAD
+      // ========================================
+
+      const tableRows = alumni.map((person, index) => `
+        <tr>
+          <td>${index + 1}</td>
+          <td>${escapeHTML(person.firstName)}</td>
+          <td>${escapeHTML(person.lastName)}</td>
+          <td>${escapeHTML(person.email)}</td>
+        </tr>
+      `).join("");
+
+      const wordDocument = `
+        <!DOCTYPE html>
+        <html>
+        <head>
+          <meta charset="UTF-8">
+          <title>NOSA Alumni Email Directory</title>
+
+          <style>
+            body {
+              font-family: Arial, sans-serif;
+              padding: 25px;
+            }
+
+            h1 {
+              text-align: center;
+              color: #123B6D;
+            }
+
+            p {
+              text-align: center;
+            }
+
+            table {
+              width: 100%;
+              border-collapse: collapse;
+              margin-top: 25px;
+            }
+
+            th, td {
+              border: 1px solid #cccccc;
+              padding: 9px;
+              text-align: left;
+            }
+
+            th {
+              background-color: #123B6D;
+              color: white;
+            }
+          </style>
+        </head>
+
+        <body>
+
+          <h1>NOSA Alumni Email Directory</h1>
+
+          <p>
+            Total Alumni Records: ${alumni.length}
+          </p>
+
+          <p>
+            Active and verified NOSA accounts
+          </p>
+
+          <table>
+            <thead>
+              <tr>
+                <th>S/N</th>
+                <th>First Name</th>
+                <th>Last Name</th>
+                <th>Email Address</th>
+              </tr>
+            </thead>
+
+            <tbody>
+              ${tableRows}
+            </tbody>
+          </table>
+
+        </body>
+        </html>
+      `;
+
+      res.set({
+        "Content-Type": "application/msword; charset=utf-8",
+        "Content-Disposition":
+          `attachment; filename="NOSA_Alumni_Email_List_${date}.doc"`,
+      });
+
+      return res.status(200).send(
+        "\uFEFF" + wordDocument
+      );
+
+    } catch (error) {
+      console.error("NOSA email directory export error:", error);
+
+      return res.status(500).json({
+        success: false,
+        message: "Failed to export NOSA alumni email directory.",
+      });
+    }
+  }
+);
+
 // ============================================================================= //
 
 
 
 
+
+
+// ========================================
+// NOSA ALUMNI EMAIL DIRECTORY
+// NATIVE WORD (DOCX) EXPORT
+// SUPER ADMIN ONLY
+// ========================================
+
+router.get(
+  "/export-email-directory/word",
+  protect,
+  requireRole("superAdmin"),
+  async (req, res) => {
+    try {
+      // Retrieve active and verified accounts
+      const users = await User.find({
+        status: "active",
+        isEmailVerified: true,
+        email: {
+          $type: "string",
+          $regex: /\S/,
+        },
+      })
+        .select("firstName lastName email")
+        .lean();
+
+      // Validate email addresses and remove duplicates
+      const emailMap = new Map();
+
+      for (const user of users) {
+        const email = user.email?.trim().toLowerCase();
+
+        const validEmail =
+          /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email || "");
+
+        if (
+          validEmail &&
+          user.firstName?.trim() &&
+          user.lastName?.trim()
+        ) {
+          if (!emailMap.has(email)) {
+            emailMap.set(email, {
+              firstName: user.firstName.trim(),
+              lastName: user.lastName.trim(),
+              email,
+            });
+          }
+        }
+      }
+
+      // Sort alumni alphabetically by last name
+      const alumni = [...emailMap.values()].sort((a, b) =>
+        a.lastName.localeCompare(b.lastName)
+      );
+
+      if (!alumni.length) {
+        return res.status(404).json({
+          success: false,
+          message: "No eligible alumni records found.",
+        });
+      }
+
+      // Table borders
+      const border = {
+        style: BorderStyle.SINGLE,
+        size: 1,
+        color: "CCCCCC",
+      };
+
+      const borders = {
+        top: border,
+        bottom: border,
+        left: border,
+        right: border,
+      };
+
+      // Header cells
+      const headerCell = (text) =>
+        new TableCell({
+          borders,
+          shading: {
+            type: ShadingType.CLEAR,
+            fill: "123B6D",
+          },
+          children: [
+            new Paragraph({
+              children: [
+                new TextRun({
+                  text,
+                  bold: true,
+                  color: "FFFFFF",
+                  size: 20,
+                }),
+              ],
+            }),
+          ],
+        });
+
+      // Body cells
+      const bodyCell = (text) =>
+        new TableCell({
+          borders,
+          children: [
+            new Paragraph({
+              children: [
+                new TextRun({
+                  text: String(text),
+                  size: 18,
+                }),
+              ],
+            }),
+          ],
+        });
+
+      // Build table rows
+      const rows = [
+        new TableRow({
+          tableHeader: true,
+          children: [
+            headerCell("S/N"),
+            headerCell("First Name"),
+            headerCell("Last Name"),
+            headerCell("Email Address"),
+          ],
+        }),
+
+        ...alumni.map((person, index) =>
+          new TableRow({
+            children: [
+              bodyCell(index + 1),
+              bodyCell(person.firstName),
+              bodyCell(person.lastName),
+              bodyCell(person.email),
+            ],
+          })
+        ),
+      ];
+
+      // Build Word document
+      const wordDoc = new Document({
+        sections: [
+          {
+            properties: {
+              page: {
+                size: {
+                  orientation: "landscape",
+                },
+                margin: {
+                  top: 720,
+                  right: 720,
+                  bottom: 720,
+                  left: 720,
+                },
+              },
+            },
+
+            children: [
+              new Paragraph({
+                heading: HeadingLevel.TITLE,
+                alignment: AlignmentType.CENTER,
+                children: [
+                  new TextRun({
+                    text: "NOSA Alumni Email Directory",
+                    color: "123B6D",
+                    bold: true,
+                  }),
+                ],
+              }),
+
+              new Paragraph({
+                alignment: AlignmentType.CENTER,
+                children: [
+                  new TextRun({
+                    text: `Total Alumni Records: ${alumni.length}`,
+                    bold: true,
+                  }),
+                ],
+              }),
+
+              new Paragraph({
+                alignment: AlignmentType.CENTER,
+                spacing: {
+                  after: 300,
+                },
+                children: [
+                  new TextRun({
+                    text: "Active and verified NOSA accounts",
+                    color: "666666",
+                    size: 18,
+                  }),
+                ],
+              }),
+
+              new Table({
+                width: {
+                  size: 100,
+                  type: WidthType.PERCENTAGE,
+                },
+                rows,
+              }),
+            ],
+          },
+        ],
+      });
+
+      // Generate DOCX buffer
+      const buffer = await Packer.toBuffer(wordDoc);
+
+      const date = new Date().toISOString().slice(0, 10);
+
+      // Download response
+      res.set({
+        "Cache-Control": "no-store",
+        "X-Content-Type-Options": "nosniff",
+        "Content-Type":
+          "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "Content-Disposition":
+          `attachment; filename="NOSA_Alumni_Email_List_${date}.docx"`,
+        "Content-Length": buffer.length,
+      });
+
+      return res.status(200).send(buffer);
+
+    } catch (error) {
+      console.error("NOSA Word directory export error:", error);
+
+      return res.status(500).json({
+        success: false,
+        message: "Failed to generate NOSA Word directory.",
+      });
+    }
+  }
+);
+
+// ========================================
 
 
 

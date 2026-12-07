@@ -273,8 +273,7 @@ export const Signup = async (req, res) => {
     // ==========================================
     const verificationToken = crypto.randomBytes(32).toString("hex");
     const hashedVerificationToken = crypto.createHash("sha256").update(verificationToken).digest("hex");
-    const verificationExpires = new Date(Date.now() + 30 * 60 * 1000);
-
+    const verificationExpires = new Date(Date.now() + 24 * 60 * 60 * 1000);
 
 
     // CREATE USER
