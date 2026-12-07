@@ -253,6 +253,9 @@ export const getObligations = async (req, res) => {
       .populate("createdBy", "firstName lastName email")
       .sort({ year: -1, createdAt: -1 });
 
+
+      
+
     return res.status(200).json({
       success: true,
       count: obligations.length,

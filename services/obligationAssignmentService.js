@@ -425,6 +425,9 @@ export const assignCollectiveObligationToGroups = async (
     ordered: true,
   });
 
+
+  
+
   await createAuditLog({
     actor: assignedBy,
     action: "obligation.assignments_created",

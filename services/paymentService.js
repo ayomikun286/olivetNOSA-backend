@@ -11,6 +11,52 @@ import User from "../models/User.js";
 import { createAuditLog } from "./auditLog.service.js";
 
 
+const getPaymentObligations = async (payment, session) => {
+  const assignmentIds = [
+    payment.obligationAssignment,
+    ...(payment.allocations || []).map(
+      (allocation) => allocation.obligationAssignment
+    ),
+  ].filter(Boolean);
+
+  const assignments = await ObligationAssignment.find({
+    _id: { $in: assignmentIds },
+  })
+    .populate({
+      path: "obligation",
+      select: "name year",
+    })
+    .session(session)
+    .lean();
+
+  const assignmentMap = new Map(
+    assignments.map((assignment) => [
+      String(assignment._id),
+      assignment,
+    ])
+  );
+
+  return [
+    ...(payment.obligationAssignment
+      ? [{
+        assignment: assignmentMap.get(
+          String(payment.obligationAssignment)
+        ),
+        amount: payment.amount,
+      }]
+      : []),
+
+    ...(payment.allocations || []).map((allocation) => ({
+      assignment: assignmentMap.get(
+        String(allocation.obligationAssignment)
+      ),
+      amount: allocation.amount,
+    })),
+  ].filter((item) => item.assignment?.obligation);
+};
+
+
+
 
 export const completeSuccessfulPayment = async (
   paymentId,
@@ -75,10 +121,10 @@ export const completeSuccessfulPayment = async (
     }
 
     const obligation = await Obligation.findById(
-  assignment.obligation
-)
-  .select("year category")
-  .session(session);
+      assignment.obligation
+    )
+      .select("year category")
+      .session(session);
 
     if (!obligation) {
       throw new Error(
@@ -152,6 +198,13 @@ export const completeSuccessfulPayment = async (
       session,
     });
 
+
+    const paymentObligations = await getPaymentObligations(
+      payment,
+      session
+    );
+
+
     // ========================================
     // UPDATE OBLIGATION
     // ========================================
@@ -176,51 +229,75 @@ export const completeSuccessfulPayment = async (
       session,
     });
 
-   if (obligation.category === "individual") {
-  await updateMemberFinancialStatus(
-    payment.user,
-    obligation.year,
-    session,
-    {
-      actor,
-      req,
-      source: "payment",
-      paymentId: payment._id,
-      reference: payment.gatewayReference,
+    if (obligation.category === "individual") {
+      await updateMemberFinancialStatus(
+        payment.user,
+        obligation.year,
+        session,
+        {
+          actor,
+          req,
+          source: "payment",
+          paymentId: payment._id,
+          reference: payment.gatewayReference,
+        }
+      );
     }
-  );
-}
     // ========================================
     // COMMIT DATABASE TRANSACTION
     // ========================================
 
     await createAuditLog({
-  actor,
-  action: "payment.successful",
-  resource: "Payment",
-  resourceId: payment._id,
-  targetUser: payment.user,
-  req,
-  session,
+      actor,
+      action: "payment.successful",
+      resource: "Payment",
+      resourceId: payment._id,
+      targetUser: payment.user,
+      req,
+      session,
 
-  details: {
-    reference: payment.gatewayReference,
-    recoveryReason: source === "superadmin_recovery"  ? recoveryReason : null,
-    transactionId: transaction?.id ?? null,
-    amount: payment.amount,
-    currency: transaction?.currency ?? payment.currency,
-    channel: transaction?.channel ?? null,
-    paymentMethod: payment.paymentMethod,
-    obligationAssignment: payment.obligationAssignment,
-    assignmentStatus: assignment.status,
-    source,
-  },
-});
+      details: {
+        reference: payment.gatewayReference,
+        recoveryReason: source === "superadmin_recovery" ? recoveryReason : null,
+        transactionId: transaction?.id ?? null,
+        amount: payment.amount,
+        currency: transaction?.currency ?? payment.currency,
+        channel: transaction?.channel ?? null,
+        paymentMethod: payment.paymentMethod,
+        obligationAssignment: payment.obligationAssignment,
+        assignmentStatus: assignment.status,
+        source,
+      },
+    });
 
 
 
     await session.commitTransaction();
 
+
+
+
+    const obligationRows = paymentObligations.length
+  ? paymentObligations.map(({ assignment, amount }) => `
+      <tr>
+        <td style="padding: 12px; border-bottom: 1px solid #e3e8ef;">
+          ${assignment.obligation.name || "Obligation"}
+        </td>
+        <td style="padding: 12px; border-bottom: 1px solid #e3e8ef;">
+          ${assignment.obligation.year || "—"}
+        </td>
+        <td style="padding: 12px; border-bottom: 1px solid #e3e8ef;">
+          ₦${Number(amount).toLocaleString()}
+        </td>
+      </tr>
+    `).join("")
+  : `
+      <tr>
+        <td colspan="3" style="padding: 12px;">
+          No obligation details available.
+        </td>
+      </tr>
+    `;
 
 
     // ========================================
@@ -387,6 +464,47 @@ export const completeSuccessfulPayment = async (
 
           </div>
 
+          <!-- OBLIGATIONS PAID -->
+<div style="
+    margin: 28px 0;
+    border: 1px solid #e3e8ef;
+    border-radius: 8px;
+    overflow: hidden;
+">
+
+    <div style="
+        padding: 14px 18px;
+        background: #f8fafc;
+        border-bottom: 1px solid #e3e8ef;
+    ">
+        <strong style="
+            color: #123B6D;
+            font-size: 14px;
+        ">
+            Obligations Paid
+        </strong>
+    </div>
+
+    <table style="
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 12px;
+        text-align: left;
+    ">
+        <thead>
+            <tr style="background: #f8fafc;">
+                <th style="padding: 12px;">Obligation</th>
+                <th style="padding: 12px;">Year</th>
+                <th style="padding: 12px;">Amount</th>
+            </tr>
+        </thead>
+
+        <tbody>
+            ${obligationRows}
+        </tbody>
+    </table>
+
+</div>
 
           <!-- PAYMENT DETAILS -->
           <div style="
@@ -530,10 +648,10 @@ export const completeSuccessfulPayment = async (
     // ========================================
 
     return {
-  payment,
-  assignment,
-  alreadyProcessed: false,
-};
+      payment,
+      assignment,
+      alreadyProcessed: false,
+    };
 
   } catch (error) {
     await session.abortTransaction();
@@ -556,7 +674,7 @@ export const handleFailedPayment = async (
   } = {}
 ) => {
 
-   if (payment.status === "successful") {
+  if (payment.status === "successful") {
     return payment;
   }
   // Prevent duplicate processing of the same failure status.
@@ -592,25 +710,25 @@ export const handleFailedPayment = async (
   // ========================================
 
   await createAuditLog({
-  actor,
-  action: "payment.status_changed",
-  resource: "Payment",
-  resourceId: payment._id,
-  targetUser: payment.user,
-  req,
-  details: {
-    previousStatus,
-    newStatus: status,
-    reference: payment.gatewayReference,
-    amount: payment.amount,
-    transactionId: transaction?.id ?? null,
-    gatewayStatus: transaction?.status ?? null,
-    gatewayResponse:
-      transaction?.gateway_response ??
-      "Payment was not successful.",
-    source,
-  },
-});
+    actor,
+    action: "payment.status_changed",
+    resource: "Payment",
+    resourceId: payment._id,
+    targetUser: payment.user,
+    req,
+    details: {
+      previousStatus,
+      newStatus: status,
+      reference: payment.gatewayReference,
+      amount: payment.amount,
+      transactionId: transaction?.id ?? null,
+      gatewayStatus: transaction?.status ?? null,
+      gatewayResponse:
+        transaction?.gateway_response ??
+        "Payment was not successful.",
+      source,
+    },
+  });
 
   await createNotification({
     userId: payment.user,

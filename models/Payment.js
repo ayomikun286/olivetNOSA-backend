@@ -8,9 +8,16 @@ const paymentSchema = new mongoose.Schema(
         user: {
             type: mongoose.Schema.Types.ObjectId,
             ref: "User",
-            required: true,
+            default: null,
             index: true,
         },
+
+        yearSet: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: "YearSet",
+    default: null,
+    index: true,
+},
 
         // ========================================
         // COMBINED PAYMENT ALLOCATIONS

@@ -32,12 +32,17 @@ import {
   getPendingDuplicateMembersController,
 } from "../controller/adminController.js";
 
+
 import {
   getTreasurerMembers,
   getTreasurerMemberDetails,
-  recordOfflinePayment
-} from "../controller/treasurer/treasurer.controller.js";
+  recordOfflinePayment,
 
+  // Year Set Treasurer
+  getTreasurerYearSets,
+  getTreasurerYearSetDetails,
+  recordYearSetOfflinePayment,
+} from "../controller/treasurer/treasurer.controller.js";
 
 import {
   createAlbum,
@@ -1439,6 +1444,10 @@ router.get(
 );
 
 
+// ========================================
+// TREASURER - INDIVIDUAL MEMBERS
+// ========================================
+
 router.get(
   "/treasurer/members",
   protect,
@@ -1454,13 +1463,34 @@ router.get(
 );
 
 
-router.post(
-  "/treasurer/payments/offline",
+
+// ========================================
+// TREASURER - YEAR SETS
+// ========================================
+
+// Get all Year Sets with financial overview
+router.get(
+  "/treasurer/year-sets",
   protect,
-  requireRole("admin", "treasurer", "superAdmin",  "owner"),
-  recordOfflinePayment
+  requireRole("admin", "treasurer", "superAdmin", "owner"),
+  getTreasurerYearSets
 );
 
+// Get individual Year Set financial details
+router.get(
+  "/treasurer/year-sets/:yearSetId",
+  protect,
+  requireRole("admin", "treasurer", "superAdmin", "owner"),
+  getTreasurerYearSetDetails
+);
+
+// Record offline Year Set payment
+router.post(
+  "/treasurer/year-sets/:yearSetId/offline-payment",
+  protect,
+  requireRole("admin", "treasurer", "superAdmin", "owner"),
+  recordYearSetOfflinePayment
+);
 
 
 // EMAIL QUEUE MONITORING

@@ -1,13 +1,12 @@
-
-import mongoose from "mongoose";
-import User from "../models/User.js";
-import { sendEmail } from "./email.service.js";
-import { createAuditLog } from "./auditLog.service.js";
-import Payment from "../models/Payment.js";
-import ObligationAssignment from "../models/ObligationAssignment.js";
-import Obligation from "../models/Obligation.js";
-import { updateMemberFinancialStatus } from "./memberFinancialStatus.service.js";
-import { mapPaystackPaymentMethod } from "./paymentService.js";
+import mongoose from 'mongoose'
+import User from '../models/User.js'
+import { sendEmail } from './email.service.js'
+import { createAuditLog } from './auditLog.service.js'
+import Payment from '../models/Payment.js'
+import ObligationAssignment from '../models/ObligationAssignment.js'
+import Obligation from '../models/Obligation.js'
+import { updateMemberFinancialStatus } from './memberFinancialStatus.service.js'
+import { mapPaystackPaymentMethod } from './paymentService.js'
 
 /**
  * Completes a combined payment.
@@ -20,277 +19,274 @@ import { mapPaystackPaymentMethod } from "./paymentService.js";
  * The existing single-payment completion service is not used or modified.
  */
 export const completeSuccessfulCombinedPayment = async (
-    paymentId,
-    transaction,
-    {
-        actor = null,
-        req = null,
-        source = "verification",
-        recoveryReason = null,
-    } = {}
+  paymentId,
+  transaction,
+  {
+    actor = null,
+    req = null,
+    source = 'verification',
+    recoveryReason = null
+  } = {}
 ) => {
-    const session = await mongoose.startSession();
+  const session = await mongoose.startSession()
 
-    try {
-        let result;
+  try {
+    let result
 
-        await session.withTransaction(async () => {
-            const payment = await Payment.findById(paymentId).session(session);
+    await session.withTransaction(async () => {
+      const payment = await Payment.findById(paymentId).session(session)
 
-            if (!payment) {
-                throw new Error("Combined payment record was not found.");
-            }
+      if (!payment) {
+        throw new Error('Combined payment record was not found.')
+      }
 
-            // Idempotency: never apply the same payment twice.
-            if (payment.status === "successful") {
-                result = {
-                    payment,
-                    assignments: [],
-                    alreadyProcessed: true,
-                };
-                return;
-            }
+      // Idempotency: never apply the same payment twice.
+      if (payment.status === 'successful') {
+        result = {
+          payment,
+          assignments: [],
+          alreadyProcessed: true
+        }
+        return
+      }
 
-            if (payment.metadata?.paymentType !== "combined") {
-                throw new Error("This is not a combined payment.");
-            }
+      if (payment.metadata?.paymentType !== 'combined') {
+        throw new Error('This is not a combined payment.')
+      }
 
-            if (
-                !Array.isArray(payment.allocations) ||
-                payment.allocations.length === 0
-            ) {
-                throw new Error("Combined payment has no allocations.");
-            }
+      if (
+        !Array.isArray(payment.allocations) ||
+        payment.allocations.length === 0
+      ) {
+        throw new Error('Combined payment has no allocations.')
+      }
 
-            // Reject duplicate assignment IDs.
-            const allocationIds = payment.allocations.map((allocation) =>
-                String(allocation.obligationAssignment)
-            );
+      // Reject duplicate assignment IDs.
+      const allocationIds = payment.allocations.map(allocation =>
+        String(allocation.obligationAssignment)
+      )
 
-            if (new Set(allocationIds).size !== allocationIds.length) {
-                throw new Error("Combined payment contains duplicate obligations.");
-            }
+      if (new Set(allocationIds).size !== allocationIds.length) {
+        throw new Error('Combined payment contains duplicate obligations.')
+      }
 
-            // The saved allocations must equal the payment total.
-            const allocationTotal = payment.allocations.reduce(
-                (total, allocation) =>
-                    total + Number(allocation.amount || 0),
-                0
-            );
+      // The saved allocations must equal the payment total.
+      const allocationTotal = payment.allocations.reduce(
+        (total, allocation) => total + Number(allocation.amount || 0),
+        0
+      )
 
-            if (
-                !Number.isFinite(allocationTotal) ||
-                Math.abs(allocationTotal - Number(payment.amount)) > 0.01
-            ) {
-                throw new Error(
-                    "Combined payment allocation total does not match the payment amount."
-                );
-            }
+      if (
+        !Number.isFinite(allocationTotal) ||
+        Math.abs(allocationTotal - Number(payment.amount)) > 0.01
+      ) {
+        throw new Error(
+          'Combined payment allocation total does not match the payment amount.'
+        )
+      }
 
-            const completedAssignments = [];
-            const individualYears = new Set();
+      const completedAssignments = []
+      const individualYears = new Set()
 
-            for (const allocation of payment.allocations) {
-                const assignment = await ObligationAssignment.findById(
-                    allocation.obligationAssignment
-                ).session(session);
+      for (const allocation of payment.allocations) {
+        const assignment = await ObligationAssignment.findById(
+          allocation.obligationAssignment
+        ).session(session)
 
-                if (!assignment) {
-                    throw new Error(
-                        `Obligation assignment ${allocation.obligationAssignment} was not found.`
-                    );
-                }
+        if (!assignment) {
+          throw new Error(
+            `Obligation assignment ${allocation.obligationAssignment} was not found.`
+          )
+        }
 
-                const obligation = await Obligation.findById(
-                    assignment.obligation
-                ).session(session);
+        const obligation = await Obligation.findById(
+          assignment.obligation
+        ).session(session)
 
-                if (!obligation) {
-                    throw new Error(
-                        "An obligation linked to this payment was not found."
-                    );
-                }
+        if (!obligation) {
+          throw new Error('An obligation linked to this payment was not found.')
+        }
 
-                const amount = Number(allocation.amount);
-                const currentPaid = Number(assignment.amountPaid || 0);
-                const amountDue = Number(assignment.amountDue || 0);
-                const outstanding = Math.max(0, amountDue - currentPaid);
+        const amount = Number(allocation.amount)
+        const currentPaid = Number(assignment.amountPaid || 0)
+        const amountDue = Number(assignment.amountDue || 0)
+        const outstanding = Math.max(0, amountDue - currentPaid)
 
-                if (!Number.isFinite(amount) || amount <= 0) {
-                    throw new Error(
-                        "A combined payment allocation has an invalid amount."
-                    );
-                }
+        if (!Number.isFinite(amount) || amount <= 0) {
+          throw new Error(
+            'A combined payment allocation has an invalid amount.'
+          )
+        }
 
-                if (amount > outstanding + 0.01) {
-                    throw new Error(
-                        `The outstanding amount for "${obligation.title || "an obligation"}" has changed.`
-                    );
-                }
+        if (amount > outstanding + 0.01) {
+          throw new Error(
+            `The outstanding amount for "${
+              obligation.title || 'an obligation'
+            }" has changed.`
+          )
+        }
 
-                const newAmountPaid = currentPaid + amount;
-                const isFullyPaid = newAmountPaid >= amountDue - 0.01;
+        const newAmountPaid = currentPaid + amount
+        const isFullyPaid = newAmountPaid >= amountDue - 0.01
 
-                const newStatus = isFullyPaid
-                    ? "paid"
-                    : assignment.status === "overdue"
-                        ? "overdue"
-                        : "partial";
+        const newStatus = isFullyPaid
+          ? 'paid'
+          : assignment.status === 'overdue'
+          ? 'overdue'
+          : 'partial'
 
-                // Optimistic condition prevents overwriting a concurrent payment.
-                const updateResult = await ObligationAssignment.updateOne(
-                    {
-                        _id: assignment._id,
-                        amountPaid: currentPaid,
-                        amountDue,
-                    },
-                    {
-                        $inc: { amountPaid: amount },
-                        $set: { status: newStatus },
-                    },
-                    { session }
-                );
+        // Optimistic condition prevents overwriting a concurrent payment.
+        const updateResult = await ObligationAssignment.updateOne(
+          {
+            _id: assignment._id,
+            amountPaid: currentPaid,
+            amountDue
+          },
+          {
+            $inc: { amountPaid: amount },
+            $set: { status: newStatus }
+          },
+          { session }
+        )
 
-                if (updateResult.modifiedCount !== 1) {
-                    throw new Error(
-                        "An obligation changed while this payment was being processed. Please investigate the transaction."
-                    );
-                }
+        if (updateResult.modifiedCount !== 1) {
+          throw new Error(
+            'An obligation changed while this payment was being processed. Please investigate the transaction.'
+          )
+        }
 
-                // Keep the original year value/type used by the existing service.
-                if (obligation.category === "individual" && obligation.year) {
-                    individualYears.add(obligation.year);
-                }
+        // Keep the original year value/type used by the existing service.
+        if (obligation.category === 'individual' && obligation.year) {
+          individualYears.add(obligation.year)
+        }
 
-                completedAssignments.push({
-                    assignmentId: assignment._id,
-                    obligationId: obligation._id,
-                    obligationTitle:
-                        obligation.title || obligation.name || "Obligation",
-                    amount,
-                    amountPaid: newAmountPaid,
-                    amountDue,
-                    status: newStatus,
-                });
-            }
+        completedAssignments.push({
+          assignmentId: assignment._id,
+          obligationId: obligation._id,
+          obligationTitle: obligation.title || obligation.name || 'Obligation',
+          obligationYear: obligation.year,
+          amount,
+          amountPaid: newAmountPaid,
+          amountDue,
+          status: newStatus
+        })
+      }
 
-            // Update the member's financial status for affected individual years.
-            for (const year of individualYears) {
-                await updateMemberFinancialStatus(
-                    payment.user,
-                    year,
-                    session,
-                    {
-                        source: "combined_payment",
-                        paymentId: payment._id,
-                    }
-                );
-            }
+      // Update the member's financial status for affected individual years.
+      for (const year of individualYears) {
+        await updateMemberFinancialStatus(payment.user, year, session, {
+          source: 'combined_payment',
+          paymentId: payment._id
+        })
+      }
 
-            payment.status = "successful";
-            payment.paidAt = new Date();
+      payment.status = 'successful'
+      payment.paidAt = new Date()
 
-            // Reuse the existing payment-method mapper.
-            payment.paymentMethod = mapPaystackPaymentMethod(
-                transaction?.channel
-            );
+      // Reuse the existing payment-method mapper.
+      payment.paymentMethod = mapPaystackPaymentMethod(transaction?.channel)
 
-            payment.metadata = {
-                ...(payment.metadata?.toObject?.() ||
-                    payment.metadata ||
-                    {}),
-                paystackTransactionId: transaction?.id || null,
-                paystackStatus: transaction?.status || "success",
-                completionSource: source,
-                completedAt: new Date(),
-            };
+      payment.metadata = {
+        ...(payment.metadata?.toObject?.() || payment.metadata || {}),
+        paystackTransactionId: transaction?.id || null,
+        paystackStatus: transaction?.status || 'success',
+        completionSource: source,
+        completedAt: new Date()
+      }
 
-            await payment.save({ session });
+      await payment.save({ session })
 
-            await createAuditLog({
-                actor,
-                action: "payment.successful",
-                resource: "Payment",
-                resourceId: payment._id,
-                targetUser: payment.user,
-                req,
-                session,
-                details: {
-                    reference: payment.gatewayReference,
-                    recoveryReason:
-                        source === "superadmin_recovery"
-                            ? recoveryReason
-                            : null,
-                    transactionId: transaction?.id ?? null,
-                    amount: payment.amount,
-                    currency: transaction?.currency ?? payment.currency,
-                    channel: transaction?.channel ?? null,
-                    paymentMethod: payment.paymentMethod,
-                    paymentType: "combined",
+      await createAuditLog({
+        actor,
+        action: 'payment.successful',
+        resource: 'Payment',
+        resourceId: payment._id,
+        targetUser: payment.user,
+        req,
+        session,
+        details: {
+          reference: payment.gatewayReference,
+          recoveryReason:
+            source === 'superadmin_recovery' ? recoveryReason : null,
+          transactionId: transaction?.id ?? null,
+          amount: payment.amount,
+          currency: transaction?.currency ?? payment.currency,
+          channel: transaction?.channel ?? null,
+          paymentMethod: payment.paymentMethod,
+          paymentType: 'combined',
 
-                    allocations: completedAssignments.map((item) => ({
-                        obligationAssignment: item.assignmentId,
-                        obligation: item.obligationId,
-                        obligationTitle: item.obligationTitle,
-                        amount: item.amount,
-                        amountPaid: item.amountPaid,
-                        amountDue: item.amountDue,
-                        status: item.status,
-                    })),
+          allocations: completedAssignments.map(item => ({
+            obligationAssignment: item.assignmentId,
+            obligation: item.obligationId,
+            obligationTitle: item.obligationTitle,
+            amount: item.amount,
+            amountPaid: item.amountPaid,
+            amountDue: item.amountDue,
+            status: item.status
+          })),
 
-                    source,
-                },
-            });
+          source
+        }
+      })
 
-            result = {
-                payment,
-                assignments: completedAssignments,
-                alreadyProcessed: false,
-            };
-        });
+      result = {
+        payment,
+        assignments: completedAssignments,
+        alreadyProcessed: false
+      }
+    })
 
-        // Send the success email only after the transaction commits.
-        if (result && !result.alreadyProcessed) {
-            try {
-                const user = await User.findById(result.payment.user)
-                    .select("email firstName lastName")
-                    .lean();
+    // Send the success email only after the transaction commits.
+    if (result && !result.alreadyProcessed) {
+      try {
+        const user = await User.findById(result.payment.user)
+          .select('email firstName lastName')
+          .lean()
 
-                // Some members do not have email addresses.
-                // Skip email delivery without affecting payment completion.
-                if (user?.email) {
-                    const allocationRows = result.assignments
-                        .map(
-                            (item) => `
-                                <tr>
-                                    <td style="
-                                        padding: 12px 14px;
-                                        border-bottom: 1px solid #e3e8ef;
-                                        font-size: 13px;
-                                        color: #555555;
-                                    ">
-                                        ${item.obligationTitle}
-                                    </td>
-                                    <td style="
-                                        padding: 12px 14px;
-                                        border-bottom: 1px solid #e3e8ef;
-                                        font-size: 13px;
-                                        color: #555555;
-                                        text-align: right;
-                                        white-space: nowrap;
-                                    ">
-                                        ₦${item.amount.toLocaleString("en-NG")}
-                                    </td>
-                                </tr>
-                            `
-                        )
-                        .join("");
+        // Some members do not have email addresses.
+        // Skip email delivery without affecting payment completion.
+        if (user?.email) {
+          const allocationRows = result.assignments
+            .map(
+              item => `
+            <tr>
+                <td style="
+                    padding: 12px 14px;
+                    border-bottom: 1px solid #e3e8ef;
+                    font-size: 13px;
+                    color: #555555;
+                ">
+                    ${item.obligationTitle}
+                </td>
+                <td style="
+                    padding: 12px 14px;
+                    border-bottom: 1px solid #e3e8ef;
+                    font-size: 13px;
+                    color: #555555;
+                    text-align: center;
+                ">
+                    ${item.obligationYear || '—'}
+                </td>
+                <td style="
+                    padding: 12px 14px;
+                    border-bottom: 1px solid #e3e8ef;
+                    font-size: 13px;
+                    color: #555555;
+                    text-align: right;
+                    white-space: nowrap;
+                ">
+                    ₦${item.amount.toLocaleString('en-NG')}
+                </td>
+            </tr>
+        `
+            )
+            .join('')
 
-                    await sendEmail({
-                        to: user.email,
-                        subject: "Payment Successful – OlivetNOSA",
+          await sendEmail({
+            to: user.email,
+            subject: 'Payment Successful – OlivetNOSA',
 
-                        html: `
+            html: `
                             <div style="
                                 margin: 0;
                                 padding: 40px 16px;
@@ -421,7 +417,9 @@ export const completeSuccessfulCombinedPayment = async (
                                                 font-weight: 700;
                                                 color: #123B6D;
                                             ">
-                                                ₦${Number(result.payment.amount).toLocaleString("en-NG")}
+                                                ₦${Number(
+                                                  result.payment.amount
+                                                ).toLocaleString('en-NG')}
                                             </p>
                                         </div>
 
@@ -449,21 +447,29 @@ export const completeSuccessfulCombinedPayment = async (
                                                 <thead>
                                                     <tr style="background: #f8fafc;">
                                                         <th style="
-                                                            padding: 12px 14px;
-                                                            text-align: left;
-                                                            font-size: 12px;
-                                                            color: #123B6D;
-                                                        ">
-                                                            Obligation
-                                                        </th>
-                                                        <th style="
-                                                            padding: 12px 14px;
-                                                            text-align: right;
-                                                            font-size: 12px;
-                                                            color: #123B6D;
-                                                        ">
-                                                            Amount
-                                                        </th>
+    padding: 12px 14px;
+    text-align: left;
+    font-size: 12px;
+    color: #123B6D;
+">
+    Obligation
+</th>
+<th style="
+    padding: 12px 14px;
+    text-align: center;
+    font-size: 12px;
+    color: #123B6D;
+">
+    Year
+</th>
+<th style="
+    padding: 12px 14px;
+    text-align: right;
+    font-size: 12px;
+    color: #123B6D;
+">
+    Amount
+</th>
                                                     </tr>
                                                 </thead>
 
@@ -498,7 +504,10 @@ export const completeSuccessfulCombinedPayment = async (
                                                 ">
                                                     <strong>Reference:</strong><br />
                                                     <span style="color: #555555;">
-                                                        ${result.payment.gatewayReference}
+                                                        ${
+                                                          result.payment
+                                                            .gatewayReference
+                                                        }
                                                     </span>
                                                 </p>
 
@@ -509,7 +518,11 @@ export const completeSuccessfulCombinedPayment = async (
                                                 ">
                                                     <strong>Payment Method:</strong><br />
                                                     <span style="color: #555555;">
-                                                        ${result.payment.paymentMethod || "Paystack"}
+                                                        ${
+                                                          result.payment
+                                                            .paymentMethod ||
+                                                          'Paystack'
+                                                        }
                                                     </span>
                                                 </p>
                                             </div>
@@ -521,7 +534,9 @@ export const completeSuccessfulCombinedPayment = async (
                                             line-height: 1.7;
                                             color: #555555;
                                         ">
-                                            Hello <strong>${user.firstName || "Member"}</strong>,
+                                            Hello <strong>${
+                                              user.firstName || 'Member'
+                                            }</strong>,
                                             thank you for fulfilling your payment obligations and
                                             supporting the OlivetNOSA community.
                                         </p>
@@ -584,19 +599,19 @@ export const completeSuccessfulCombinedPayment = async (
                                     </div>
                                 </div>
                             </div>
-                        `,
-                    });
-                }
-            } catch (emailError) {
-                console.error(
-                    "Combined payment success email error:",
-                    emailError.message
-                );
-            }
+                        `
+          })
         }
-
-        return result;
-    } finally {
-        await session.endSession();
+      } catch (emailError) {
+        console.error(
+          'Combined payment success email error:',
+          emailError.message
+        )
+      }
     }
-};
+
+    return result
+  } finally {
+    await session.endSession()
+  }
+}

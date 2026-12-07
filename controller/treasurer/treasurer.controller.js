@@ -1,15 +1,18 @@
 
 import mongoose from "mongoose";
+import YearSet from "../../models/YearSet.js";
 import User from "../../models/User.js";
 import ObligationAssignment from "../../models/ObligationAssignment.js";
 import Payment from "../../models/Payment.js";
 import { updateMemberFinancialStatus } from "../../services/memberFinancialStatus.service.js";
 import { createAuditLog } from "../../services/auditLog.service.js";
-
+import Obligation from "../../models/Obligation.js";
 const escapeRegex = (value) =>
     value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 
+
+// individual ///
 export const getTreasurerMembers = async (req, res) => {
     try {
         const page = Math.max(Number(req.query.page) || 1, 1);
@@ -341,8 +344,6 @@ export const getTreasurerMembers = async (req, res) => {
 };
 
 
-
-
 export const getTreasurerMemberDetails = async (req, res) => {
     try {
         const { userId } = req.params;
@@ -380,7 +381,20 @@ export const getTreasurerMemberDetails = async (req, res) => {
         const payments = await Payment.find({
             user: userId,
         })
-            .populate("obligationAssignment")
+            .populate({
+                path: "obligationAssignment",
+                populate: {
+                    path: "obligation",
+                    select: "name year dueDate",
+                },
+            })
+            .populate({
+                path: "allocations.obligationAssignment",
+                populate: {
+                    path: "obligation",
+                    select: "name year dueDate",
+                },
+            })
             .sort({ createdAt: -1 });
 
         const totalDue = assignments.reduce(
@@ -659,5 +673,698 @@ export const recordOfflinePayment = async (req, res) => {
         });
     } finally {
         await session.endSession();
+    }
+};
+
+
+
+
+
+
+
+// ========================================
+// YEAR SET TREASURER
+// GET ALL YEAR SETS WITH FINANCIAL SUMMARY
+// ========================================
+
+export const getTreasurerYearSets = async (req, res) => {
+    try {
+        const {
+            page = 1,
+            limit = 10,
+            search = "",
+        } = req.query;
+
+        const currentPage = Math.max(1, Number(page) || 1);
+        const pageLimit = Math.min(100, Math.max(1, Number(limit) || 10));
+        const skip = (currentPage - 1) * pageLimit;
+
+        const searchFilter = {};
+
+        if (search.trim()) {
+            const safeSearch = escapeRegex(search.trim());
+
+            searchFilter.$or = [
+                { name: { $regex: safeSearch, $options: "i" } },
+                ...(Number.isNaN(Number(search))
+                    ? []
+                    : [{ year: Number(search) }]),
+            ];
+        }
+
+        // ========================================
+        // OVERALL YEAR SET FINANCIAL SUMMARY
+        // ========================================
+
+        const [overviewResult, totalAllYearSets] = await Promise.all([
+            ObligationAssignment.aggregate([
+                {
+                    $match: {
+                        yearSet: { $exists: true, $ne: null },
+                    },
+                },
+                {
+                    $lookup: {
+                        from: "obligations",
+                        localField: "obligation",
+                        foreignField: "_id",
+                        as: "obligationDetails",
+                    },
+                },
+                {
+                    $unwind: "$obligationDetails",
+                },
+                {
+                    $match: {
+                        "obligationDetails.category": "yearSet",
+                        "obligationDetails.isActive": true,
+                    },
+                },
+                {
+                    $group: {
+                        _id: null,
+                        totalDue: { $sum: "$amountDue" },
+                        totalPaid: { $sum: "$amountPaid" },
+                        totalObligations: { $sum: 1 },
+                    },
+                },
+            ]),
+
+            YearSet.countDocuments(),
+        ]);
+
+        const overview = overviewResult[0] || {
+            totalDue: 0,
+            totalPaid: 0,
+            totalObligations: 0,
+        };
+
+        const outstandingBalance = Math.max(
+            0,
+            overview.totalDue - overview.totalPaid
+        );
+
+        // ========================================
+        // GET YEAR SETS
+        // ========================================
+
+        const [yearSets, totalYearSets] = await Promise.all([
+            YearSet.find(searchFilter)
+                .populate("leader", "firstName lastName email")
+                .sort({ year: -1 })
+                .skip(skip)
+                .limit(pageLimit)
+                .lean(),
+
+            YearSet.countDocuments(searchFilter),
+        ]);
+
+        const yearSetIds = yearSets.map((yearSet) => yearSet._id);
+
+        // ========================================
+        // GET COLLECTIVE ASSIGNMENTS
+        // ========================================
+
+        const assignments = yearSetIds.length
+            ? await ObligationAssignment.aggregate([
+                {
+                    $match: {
+                        yearSet: { $in: yearSetIds },
+                    },
+                },
+                {
+                    $lookup: {
+                        from: "obligations",
+                        localField: "obligation",
+                        foreignField: "_id",
+                        as: "obligation",
+                    },
+                },
+                {
+                    $unwind: "$obligation",
+                },
+                {
+                    $match: {
+                        "obligation.category": "yearSet",
+                        "obligation.isActive": true,
+                    },
+                },
+            ])
+            : [];
+        // ========================================
+        // CALCULATE EACH YEAR SET SUMMARY
+        // ========================================
+
+        const yearSetSummaries = yearSets.map((yearSet) => {
+            const yearSetAssignments = assignments.filter(
+                (assignment) =>
+                    String(assignment.yearSet) === String(yearSet._id)
+            );
+
+            const totalDue = yearSetAssignments.reduce(
+                (sum, assignment) =>
+                    sum + Number(assignment.amountDue || 0),
+                0
+            );
+
+            const totalPaid = yearSetAssignments.reduce(
+                (sum, assignment) =>
+                    sum + Number(assignment.amountPaid || 0),
+                0
+            );
+
+            const outstandingBalance = Math.max(
+                0,
+                totalDue - totalPaid
+            );
+
+            const totalObligations = yearSetAssignments.length;
+
+            const paidObligations = yearSetAssignments.filter(
+                (assignment) => assignment.status === "paid"
+            ).length;
+
+            const paymentProgress =
+                totalDue > 0
+                    ? Math.min(100, (totalPaid / totalDue) * 100)
+                    : 0;
+
+            return {
+                ...yearSet,
+
+                financialSummary: {
+                    totalDue,
+                    totalPaid,
+                    outstandingBalance,
+                    totalObligations,
+                    paidObligations,
+                    paymentProgress: Number(
+                        paymentProgress.toFixed(2)
+                    ),
+                },
+            };
+        });
+
+        // ========================================
+        // RESPONSE
+        // ========================================
+
+        return res.status(200).json({
+            success: true,
+
+            overview: {
+                totalYearSets: totalAllYearSets,
+                totalDue: overview.totalDue,
+                totalPaid: overview.totalPaid,
+                outstandingBalance,
+                totalObligations: overview.totalObligations,
+            },
+
+            yearSets: yearSetSummaries,
+
+            pagination: {
+                total: totalYearSets,
+                page: currentPage,
+                limit: pageLimit,
+                totalPages: Math.ceil(totalYearSets / pageLimit),
+            },
+        });
+
+    } catch (error) {
+        console.error("Get Treasurer Year Sets Error:", error);
+
+        return res.status(500).json({
+            success: false,
+            message: "Failed to retrieve Year Sets.",
+        });
+    }
+};
+
+
+
+
+export const getTreasurerYearSetDetails = async (req, res) => {
+    try {
+        const { yearSetId } = req.params;
+
+        // ========================================
+        // VALIDATE YEAR SET ID
+        // ========================================
+
+        if (!mongoose.Types.ObjectId.isValid(yearSetId)) {
+            return res.status(400).json({
+                success: false,
+                message: "Invalid Year Set ID.",
+            });
+        }
+
+        // ========================================
+        // GET YEAR SET AND LEADER
+        // ========================================
+
+        const yearSet = await YearSet.findById(yearSetId)
+            .populate(
+                "leader",
+                "firstName middleName lastName email phone alumniId"
+            );
+
+        if (!yearSet) {
+            return res.status(404).json({
+                success: false,
+                message: "Year Set not found.",
+            });
+        }
+
+        // ========================================
+        // GET COLLECTIVE ASSIGNMENTS
+        // ========================================
+
+        const assignments = await ObligationAssignment.find({
+            yearSet: yearSetId,
+        })
+            .populate("obligation")
+            .sort({ createdAt: -1 });
+
+        const assignmentIds = assignments.map(
+            (assignment) => assignment._id
+        );
+
+        // ========================================
+        // GET YEAR SET PAYMENT HISTORY
+        // ========================================
+
+        const payments = await Payment.find({
+            $or: [
+                { yearSet: yearSetId },
+                {
+                    obligationAssignment: {
+                        $in: assignmentIds,
+                    },
+                },
+                {
+                    "allocations.obligationAssignment": {
+                        $in: assignmentIds,
+                    },
+                },
+            ],
+        })
+            .populate(
+                "user",
+                "firstName middleName lastName email"
+            )
+            .populate({
+                path: "obligationAssignment",
+                populate: {
+                    path: "obligation",
+                    select: "name year dueDate",
+                },
+            })
+            .populate({
+                path: "allocations.obligationAssignment",
+                populate: {
+                    path: "obligation",
+                    select: "name year dueDate",
+                },
+            })
+            .sort({ createdAt: -1 });
+
+        // ========================================
+        // CALCULATE FINANCIAL SUMMARY
+        // ========================================
+
+        const totalDue = assignments.reduce(
+            (sum, item) =>
+                sum + Number(item.amountDue || 0),
+            0
+        );
+
+        const totalPaid = assignments.reduce(
+            (sum, item) =>
+                sum + Number(item.amountPaid || 0),
+            0
+        );
+
+        const outstandingBalance = Math.max(
+            0,
+            totalDue - totalPaid
+        );
+
+        const financialSummary = {
+            totalAssignments: assignments.length,
+
+            totalDue,
+            totalPaid,
+            outstandingBalance,
+
+            paidAssignments: assignments.filter(
+                (item) => item.status === "paid"
+            ).length,
+
+            partialAssignments: assignments.filter(
+                (item) => item.status === "partial"
+            ).length,
+
+            pendingAssignments: assignments.filter(
+                (item) => item.status === "pending"
+            ).length,
+
+            overdueAssignments: assignments.filter(
+                (item) => item.status === "overdue"
+            ).length,
+
+            paymentProgress: totalDue > 0
+                ? Number(
+                    Math.min(
+                        100,
+                        (totalPaid / totalDue) * 100
+                    ).toFixed(2)
+                )
+                : 0,
+        };
+
+        // ========================================
+        // RESPONSE
+        // ========================================
+
+        return res.status(200).json({
+            success: true,
+
+            yearSet,
+
+            financialSummary,
+
+            assignments,
+
+            payments,
+        });
+
+    } catch (error) {
+        console.error(
+            "Get Treasurer Year Set Details Error:",
+            error
+        );
+
+        return res.status(500).json({
+            success: false,
+            message: "Failed to load Year Set financial details.",
+        });
+    }
+};
+
+
+
+export const recordYearSetOfflinePayment = async (req, res) => {
+    let session;
+
+    try {
+        const { yearSetId } = req.params;
+
+        const {
+            assignmentId,
+            amount,
+            paymentMethod,
+            paidAt,
+            reference,
+            notes,
+        } = req.body;
+
+        // ========================================
+        // VALIDATE YEAR SET ID
+        // ========================================
+
+        if (!mongoose.Types.ObjectId.isValid(yearSetId)) {
+            return res.status(400).json({
+                success: false,
+                message: "Invalid Year Set ID.",
+            });
+        }
+
+        // ========================================
+        // VALIDATE ASSIGNMENT ID
+        // ========================================
+
+        if (!mongoose.Types.ObjectId.isValid(assignmentId)) {
+            return res.status(400).json({
+                success: false,
+                message: "Invalid obligation assignment ID.",
+            });
+        }
+
+        // ========================================
+        // VALIDATE AMOUNT
+        // ========================================
+
+        const paymentAmount = Number(amount);
+
+        if (
+            !Number.isFinite(paymentAmount) ||
+            paymentAmount <= 0
+        ) {
+            return res.status(400).json({
+                success: false,
+                message: "Enter a valid payment amount.",
+            });
+        }
+
+        // ========================================
+        // VALIDATE PAYMENT METHOD
+        // ========================================
+
+        const allowedMethods = ["cash", "bank_transfer"];
+
+        if (!allowedMethods.includes(paymentMethod)) {
+            return res.status(400).json({
+                success: false,
+                message: "Payment method must be cash or bank transfer.",
+            });
+        }
+
+        // ========================================
+        // VALIDATE PAYMENT DATE
+        // ========================================
+
+        const paymentDate = paidAt ? new Date(paidAt) : new Date();
+
+        if (Number.isNaN(paymentDate.getTime())) {
+            return res.status(400).json({
+                success: false,
+                message: "Invalid payment date.",
+            });
+        }
+
+        // ========================================
+        // START TRANSACTION
+        // ========================================
+
+        session = await mongoose.startSession();
+
+        let payment;
+        let updatedAssignment;
+        let yearSet;
+
+        await session.withTransaction(async () => {
+
+            // ========================================
+            // GET YEAR SET
+            // ========================================
+
+            yearSet = await YearSet.findById(yearSetId)
+                .session(session);
+
+            if (!yearSet) {
+                const error = new Error("Year Set not found.");
+                error.statusCode = 404;
+                throw error;
+            }
+
+            // ========================================
+            // GET COLLECTIVE ASSIGNMENT
+            // ========================================
+
+            const assignment = await ObligationAssignment.findOne({
+                _id: assignmentId,
+                yearSet: yearSetId,
+            }).session(session);
+
+            if (!assignment) {
+                const error = new Error(
+                    "Obligation assignment not found for this Year Set."
+                );
+                error.statusCode = 404;
+                throw error;
+            }
+
+            // ========================================
+            // CHECK OUTSTANDING BALANCE
+            // ========================================
+
+            const remainingBalance = Math.max(
+                0,
+                Number(assignment.amountDue || 0) -
+                Number(assignment.amountPaid || 0)
+            );
+
+            if (remainingBalance <= 0) {
+                const error = new Error(
+                    "This obligation has already been fully paid."
+                );
+                error.statusCode = 400;
+                throw error;
+            }
+
+            if (paymentAmount > remainingBalance) {
+                const error = new Error(
+                    `Payment exceeds the outstanding balance of ₦${remainingBalance.toLocaleString()}.`
+                );
+                error.statusCode = 400;
+                throw error;
+            }
+
+            // ========================================
+            // GET YEAR SET LEADER
+            // ========================================
+
+            const leaderId = yearSet.leader || null;
+
+            // ========================================
+            // CREATE PAYMENT RECORD
+            // ========================================
+
+            const [newPayment] = await Payment.create(
+                [
+                    {
+                        // Leader is recorded as payer when available.
+                        // Otherwise, payment.user remains null.
+                        user: leaderId,
+
+                        // Payment belongs to the collective Year Set.
+                        yearSet: yearSet._id,
+
+                        obligationAssignment: assignment._id,
+
+                        amount: paymentAmount,
+                        currency: "NGN",
+
+                        status: "successful",
+
+                        paymentMethod,
+
+                        gateway: "manual",
+
+                        paidAt: paymentDate,
+
+                        metadata: {
+                            reference: reference?.trim() || null,
+                            notes: notes?.trim() || null,
+                            recordedBy: req.user._id,
+                        },
+                    },
+                ],
+                { session }
+            );
+
+            payment = newPayment;
+
+            // ========================================
+            // UPDATE COLLECTIVE ASSIGNMENT
+            // ========================================
+
+            const newAmountPaid =
+                Number(assignment.amountPaid || 0) + paymentAmount;
+
+            assignment.amountPaid = newAmountPaid;
+
+            assignment.status =
+                newAmountPaid >= Number(assignment.amountDue)
+                    ? "paid"
+                    : "partial";
+
+            await assignment.save({ session });
+
+            updatedAssignment = assignment;
+        });
+
+        // ========================================
+        // END TRANSACTION
+        // ========================================
+
+        await session.endSession();
+        session = null;
+
+        // ========================================
+        // CREATE AUDIT LOG
+        // ========================================
+
+        try {
+            await createAuditLog({
+                actor: req.user._id,
+                action: "payment.manual_recorded",
+                resource: "Payment",
+                resourceId: payment._id,
+
+                targetUser: yearSet.leader || null,
+
+                details: {
+                    ownerType: "yearSet",
+                    yearSetId: yearSet._id,
+                    assignmentId: updatedAssignment._id,
+                    amount: paymentAmount,
+                    paymentMethod,
+                    reference: reference?.trim() || null,
+                },
+
+                req,
+            });
+        } catch (auditError) {
+            console.error(
+                "Year Set Payment Audit Log Error:",
+                auditError
+            );
+        }
+
+        // ========================================
+        // RESPONSE
+        // ========================================
+
+        return res.status(201).json({
+            success: true,
+            message: "Year Set offline payment recorded successfully.",
+
+            payment,
+
+            assignment: updatedAssignment,
+
+            financialSummary: {
+                amountDue: updatedAssignment.amountDue,
+                amountPaid: updatedAssignment.amountPaid,
+
+                outstandingBalance: Math.max(
+                    0,
+                    updatedAssignment.amountDue -
+                    updatedAssignment.amountPaid
+                ),
+
+                status: updatedAssignment.status,
+            },
+        });
+
+    } catch (error) {
+        console.error(
+            "Record Year Set Offline Payment Error:",
+            error
+        );
+
+        return res.status(error.statusCode || 500).json({
+            success: false,
+            message:
+                error.statusCode
+                    ? error.message
+                    : "Failed to record Year Set offline payment.",
+        });
+
+    } finally {
+        if (session) {
+            await session.endSession();
+        }
     }
 };

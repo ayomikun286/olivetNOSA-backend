@@ -48,20 +48,20 @@ export const getMyYearSet = async (req, res) => {
     // YEAR SET MEMBERS
     // ========================================
 
-   const members = await User.find({
-  yearSet: yearSet._id,
-  role: "member",
-})
-  .select(
-    "_id firstName middleName lastName alumniId email phone graduationYear chapter financialStatus status isEmailVerified approvedBy approvedAt approvalAuthority"
-  )
-  .populate("chapter", "name code")
-  .populate(
-    "approvedBy",
-    "firstName middleName lastName alumniId role"
-  )
-  .sort({ createdAt: -1 })
-  .lean();
+    const members = await User.find({
+      yearSet: yearSet._id,
+      role: "member",
+    })
+      .select(
+        "_id firstName middleName lastName alumniId email phone graduationYear chapter financialStatus status isEmailVerified approvedBy approvedAt approvalAuthority"
+      )
+      .populate("chapter", "name code")
+      .populate(
+        "approvedBy",
+        "firstName middleName lastName alumniId role"
+      )
+      .sort({ createdAt: -1 })
+      .lean();
     // ========================================
     // MEMBER FINANCIAL SUMMARIES
     // No individual payment history is fetched.
@@ -145,7 +145,7 @@ export const getMyYearSet = async (req, res) => {
     // ========================================
 
     const assignments = await ObligationAssignment.find({
-      user: user._id,
+      yearSet: yearSet._id,
     })
       .populate({
         path: "obligation",
