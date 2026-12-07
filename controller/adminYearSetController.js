@@ -96,16 +96,16 @@ export const getAdminYearSetById = async (req, res) => {
 
     const memberCount = await User.countDocuments({
       yearSet: id,
-      role: "member",
+      role: { $ne: "owner" },
       status: "active",
     });
 
     const members = await User.find({
       yearSet: id,
-      role: "member",
+      role: { $ne: "owner" },
     })
       .select(
-        "firstName middleName lastName alumniId email status graduationYear"
+        "firstName middleName lastName alumniId email status graduationYear role"
       )
       .sort({
         lastName: 1,
@@ -168,11 +168,11 @@ export const getAdminYearSetById = async (req, res) => {
 
     const assignments = leaderId
       ? await ObligationAssignment.find({
-          obligation: { $in: obligationIds },
-          user: leaderId,
-        })
-          .select("_id obligation user amountDue amountPaid status")
-          .lean()
+        obligation: { $in: obligationIds },
+        user: leaderId,
+      })
+        .select("_id obligation user amountDue amountPaid status")
+        .lean()
       : [];
 
     // ========================================
@@ -188,11 +188,11 @@ export const getAdminYearSetById = async (req, res) => {
 
     const successfulPayments = assignmentIds.length
       ? await Payment.find({
-          obligationAssignment: { $in: assignmentIds },
-          status: "successful",
-        })
-          .select("amount obligationAssignment")
-          .lean()
+        obligationAssignment: { $in: assignmentIds },
+        status: "successful",
+      })
+        .select("amount obligationAssignment")
+        .lean()
       : [];
 
     // ========================================
