@@ -1,5 +1,6 @@
 import Obligation from "../models/Obligation.js";
 import ObligationAssignment from "../models/ObligationAssignment.js";
+import { getCurrentNosaYear } from "../utils/nosaYear.js";
 
 import {
   assignIndividualObligationToMembers,

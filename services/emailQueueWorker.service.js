@@ -262,6 +262,18 @@ export const processEmailQueue = async ({
         retrying: 0,
     };
 
+    const effectiveJobFilter =
+    process.env.OBLIGATION_EMAILS_ENABLED === "true"
+        ? jobFilter
+        : {
+            $and: [
+                jobFilter,
+                { category: { $ne: "obligation" } },
+            ],
+        };
+
+
+
     // Create monitoring record
     const run = await EmailQueueRun.create({
         workerId,
@@ -271,11 +283,11 @@ export const processEmailQueue = async ({
 
     try {
         // Recover abandoned jobs
-        await recoverStaleJobs(jobFilter);
+        await recoverStaleJobs(effectiveJobFilter);
 
         // Process available jobs
         for (let i = 0; i < batchSize; i++) {
-            const job = await claimEmailJob(workerId, jobFilter);
+            const job = await claimEmailJob(workerId, effectiveJobFilter);
 
             if (!job) break;
 

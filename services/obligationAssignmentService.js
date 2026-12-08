@@ -425,7 +425,6 @@ export const assignCollectiveObligationToGroups = async (
     ordered: true,
   });
 
-
   
 
   await createAuditLog({

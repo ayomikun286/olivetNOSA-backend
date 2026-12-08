@@ -1463,6 +1463,12 @@ router.get(
 );
 
 
+router.post(
+  "/treasurer/payments/offline",
+  protect,
+  requireRole("admin", "treasurer", "superAdmin",  "owner"),
+  recordOfflinePayment
+);
 
 // ========================================
 // TREASURER - YEAR SETS

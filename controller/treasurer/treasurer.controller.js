@@ -10,11 +10,35 @@ import Obligation from "../../models/Obligation.js";
 const escapeRegex = (value) =>
     value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
+import { getCurrentNosaYear } from "../../utils/nosaYear.js";
+
+
 
 
 // individual ///
+
+
 export const getTreasurerMembers = async (req, res) => {
     try {
+        const currentYear = getCurrentNosaYear();
+
+        // ========================================
+        // NOSA YEAR DATE BOUNDARIES
+        // November - October
+        // ========================================
+
+        const startOfCurrentNosaYear = new Date(
+            `${currentYear - 1}-11-01T00:00:00+01:00`
+        );
+
+        const startOfPreviousNosaYear = new Date(
+            `${currentYear - 2}-11-01T00:00:00+01:00`
+        );
+
+        const startOfNextNosaYear = new Date(
+            `${currentYear}-11-01T00:00:00+01:00`
+        );
+
         const page = Math.max(Number(req.query.page) || 1, 1);
 
         const limit = Math.min(
@@ -22,24 +46,32 @@ export const getTreasurerMembers = async (req, res) => {
             100
         );
 
+
+
         const skip = (page - 1) * limit;
 
         const search = String(req.query.search || "").trim();
+
         const financialStatus = String(
             req.query.financialStatus || ""
         ).trim();
 
-        // All active users whose financial records are managed by the Treasurer.
-        // This filter is independent of pagination, search and financial status.
+        // ========================================
+        // ACTIVE USERS
+        // Exclude owner, include all other roles.
+        // ========================================
+
         const activeUserFilter = {
             role: { $nin: ["owner"] },
             status: "active",
         };
 
-        // Table filter: starts with all active non-owner users.
         const filter = { ...activeUserFilter };
 
-        // Validate financial status filter.
+        // ========================================
+        // FINANCIAL STATUS FILTER
+        // ========================================
+
         const allowedFinancialStatuses = [
             "financial",
             "non_financial",
@@ -56,7 +88,10 @@ export const getTreasurerMembers = async (req, res) => {
             filter.financialStatus = financialStatus;
         }
 
-        // Member search.
+        // ========================================
+        // MEMBER SEARCH
+        // ========================================
+
         if (search) {
             const regex = new RegExp(escapeRegex(search), "i");
 
@@ -70,18 +105,26 @@ export const getTreasurerMembers = async (req, res) => {
             ];
         }
 
-        // Fetch paginated members and dashboard-wide counts/totals.
+        // ========================================
+        // MAIN QUERIES
+        // ========================================
+
         const [
             members,
             total,
             totalMembers,
             nonFinancialMembersCount,
-            financialTotals,
+            totalCollectedResult,
+            outstandingResult,
         ] = await Promise.all([
-            // Paginated table records.
+
+            // ========================================
+            // PAGINATED MEMBERS
+            // ========================================
+
             User.find(filter)
                 .select(
-                    "firstName middleName lastName email phone alumniId enrollmentYear graduationYear status financialStatus isEmailVerified yearSet chapter createdAt"
+                    "firstName middleName lastName email phone alumniId enrollmentYear graduationYear status financialStatus yearSet chapter createdAt"
                 )
                 .populate("yearSet", "year name")
                 .populate("chapter", "name code")
@@ -92,16 +135,133 @@ export const getTreasurerMembers = async (req, res) => {
 
             User.countDocuments(filter),
 
-            // All active non-owner users, regardless of table filters.
+            // All active non-owner users.
             User.countDocuments(activeUserFilter),
 
-            // All active non-owner users who are non-financial.
+            // All active non-owner non-financial users.
             User.countDocuments({
                 ...activeUserFilter,
                 financialStatus: "non_financial",
             }),
 
-            // Dashboard-wide financial aggregation.
+            // ========================================
+            // DASHBOARD TOTAL COLLECTED
+            // Current NOSA year only.
+            // Successful individual payments.
+            // Active and inactive obligations count.
+            // Count payment amount only once.
+            // ========================================
+
+            Payment.aggregate([
+                {
+                    $match: {
+                        status: "successful",
+                        user: { $ne: null },
+                        paidAt: {
+                            $gte: startOfCurrentNosaYear,
+                            $lt: startOfNextNosaYear,
+                        },
+                    },
+                },
+                {
+                    $set: {
+                        assignmentIds: {
+                            $setUnion: [
+                                {
+                                    $cond: [
+                                        {
+                                            $ne: [
+                                                "$obligationAssignment",
+                                                null,
+                                            ],
+                                        },
+                                        ["$obligationAssignment"],
+                                        [],
+                                    ],
+                                },
+                                {
+                                    $map: {
+                                        input: {
+                                            $ifNull: [
+                                                "$allocations",
+                                                [],
+                                            ],
+                                        },
+                                        as: "allocation",
+                                        in: "$$allocation.obligationAssignment",
+                                    },
+                                },
+                            ],
+                        },
+                    },
+                },
+                {
+                    $lookup: {
+                        from: ObligationAssignment.collection.name,
+                        let: {
+                            assignmentIds: "$assignmentIds",
+                        },
+                        pipeline: [
+                            {
+                                $match: {
+                                    $expr: {
+                                        $in: [
+                                            "$_id",
+                                            "$$assignmentIds",
+                                        ],
+                                    },
+                                },
+                            },
+                            {
+                                $lookup: {
+                                    from: Obligation.collection.name,
+                                    localField: "obligation",
+                                    foreignField: "_id",
+                                    as: "obligationDetails",
+                                },
+                            },
+                            {
+                                $match: {
+                                    "obligationDetails.category": "individual",
+                                },
+                            },
+                            {
+                                $limit: 1,
+                            },
+                        ],
+                        as: "individualAssignments",
+                    },
+                },
+                {
+                    $match: {
+                        "individualAssignments.0": {
+                            $exists: true,
+                        },
+                    },
+                },
+                {
+                    $group: {
+                        _id: null,
+                        totalCollected: {
+                            $sum: "$amount",
+                        },
+                    },
+                },
+                {
+                    $project: {
+                        _id: 0,
+                        totalCollected: 1,
+                    },
+                },
+            ]),
+
+            // ========================================
+            // DASHBOARD OUTSTANDING BALANCE
+            // Previous + current NOSA years.
+            // Active individual obligations only.
+            // Exclude inactive obligations.
+            // ========================================
+
             ObligationAssignment.aggregate([
                 {
                     $lookup: {
@@ -123,44 +283,49 @@ export const getTreasurerMembers = async (req, res) => {
                     },
                 },
                 {
-                    // First calculate totals per user.
-                    $group: {
-                        _id: "$user",
-
-                        totalDue: {
-                            $sum: {
-                                $ifNull: ["$amountDue", 0],
-                            },
-                        },
-
-                        totalPaid: {
-                            $sum: {
-                                $ifNull: ["$amountPaid", 0],
-                            },
+                    $lookup: {
+                        from: Obligation.collection.name,
+                        localField: "obligation",
+                        foreignField: "_id",
+                        as: "obligationDetails",
+                    },
+                },
+                {
+                    $unwind: "$obligationDetails",
+                },
+                {
+                    $match: {
+                        "obligationDetails.category": "individual",
+                        "obligationDetails.isActive": true,
+                        "obligationDetails.year": {
+                            $in: [
+                                currentYear - 1,
+                                currentYear,
+                            ],
                         },
                     },
                 },
                 {
-                    // Then combine every user's financial summary.
                     $group: {
                         _id: null,
-
-                        totalDue: {
-                            $sum: "$totalDue",
-                        },
-
-                        totalPaid: {
-                            $sum: "$totalPaid",
-                        },
-
                         outstandingBalance: {
                             $sum: {
                                 $max: [
                                     0,
                                     {
                                         $subtract: [
-                                            "$totalDue",
-                                            "$totalPaid",
+                                            {
+                                                $ifNull: [
+                                                    "$amountDue",
+                                                    0,
+                                                ],
+                                            },
+                                            {
+                                                $ifNull: [
+                                                    "$amountPaid",
+                                                    0,
+                                                ],
+                                            },
                                         ],
                                     },
                                 ],
@@ -171,115 +336,262 @@ export const getTreasurerMembers = async (req, res) => {
                 {
                     $project: {
                         _id: 0,
-                        totalDue: 1,
-                        totalPaid: 1,
                         outstandingBalance: 1,
                     },
                 },
             ]),
         ]);
 
-        // Financial summaries for members on the current table page.
+        // ========================================
+        // MEMBER TABLE FINANCIAL SUMMARIES
+        // ========================================
+
         const memberIds = members.map((member) => member._id);
 
-        const financialSummaries = memberIds.length
-            ? await ObligationAssignment.aggregate([
-                {
-                    $match: {
-                        user: { $in: memberIds },
+        let paidSummaries = [];
+        let obligationSummaries = [];
+
+        if (memberIds.length) {
+            [
+                paidSummaries,
+                obligationSummaries,
+            ] = await Promise.all([
+
+                // ========================================
+                // TOTAL PAID PER MEMBER
+                // Previous + current NOSA years.
+                // Successful individual payments only.
+                // Includes inactive obligations.
+                // Counts each payment once.
+                // ========================================
+
+                Payment.aggregate([
+                    {
+                        $match: {
+                            status: "successful",
+                            user: { $in: memberIds },
+                            paidAt: {
+                                $gte: startOfPreviousNosaYear,
+                                $lt: startOfNextNosaYear,
+                            },
+                        },
                     },
-                },
-                {
-                    $group: {
-                        _id: "$user",
-
-                        totalAssignments: {
-                            $sum: 1,
-                        },
-
-                        totalDue: {
-                            $sum: "$amountDue",
-                        },
-
-                        totalPaid: {
-                            $sum: "$amountPaid",
-                        },
-
-                        paidAssignments: {
-                            $sum: {
-                                $cond: [
-                                    { $eq: ["$status", "paid"] },
-                                    1,
-                                    0,
-                                ],
-                            },
-                        },
-
-                        partialAssignments: {
-                            $sum: {
-                                $cond: [
-                                    { $eq: ["$status", "partial"] },
-                                    1,
-                                    0,
-                                ],
-                            },
-                        },
-
-                        pendingAssignments: {
-                            $sum: {
-                                $cond: [
-                                    { $eq: ["$status", "pending"] },
-                                    1,
-                                    0,
-                                ],
-                            },
-                        },
-
-                        overdueAssignments: {
-                            $sum: {
-                                $cond: [
-                                    { $eq: ["$status", "overdue"] },
-                                    1,
-                                    0,
+                    {
+                        $set: {
+                            assignmentIds: {
+                                $setUnion: [
+                                    {
+                                        $cond: [
+                                            {
+                                                $ne: [
+                                                    "$obligationAssignment",
+                                                    null,
+                                                ],
+                                            },
+                                            ["$obligationAssignment"],
+                                            [],
+                                        ],
+                                    },
+                                    {
+                                        $map: {
+                                            input: {
+                                                $ifNull: [
+                                                    "$allocations",
+                                                    [],
+                                                ],
+                                            },
+                                            as: "allocation",
+                                            in: "$$allocation.obligationAssignment",
+                                        },
+                                    },
                                 ],
                             },
                         },
                     },
-                },
-                {
-                    $project: {
-                        totalAssignments: 1,
-                        totalDue: 1,
-                        totalPaid: 1,
-
-                        outstandingBalance: {
-                            $max: [
-                                0,
+                    {
+                        $lookup: {
+                            from: ObligationAssignment.collection.name,
+                            let: {
+                                assignmentIds: "$assignmentIds",
+                            },
+                            pipeline: [
                                 {
-                                    $subtract: [
-                                        "$totalDue",
-                                        "$totalPaid",
-                                    ],
+                                    $match: {
+                                        $expr: {
+                                            $in: [
+                                                "$_id",
+                                                "$$assignmentIds",
+                                            ],
+                                        },
+                                    },
+                                },
+                                {
+                                    $lookup: {
+                                        from: Obligation.collection.name,
+                                        localField: "obligation",
+                                        foreignField: "_id",
+                                        as: "obligationDetails",
+                                    },
+                                },
+                                {
+                                    $match: {
+                                        "obligationDetails.category": "individual",
+                                    },
+                                },
+                                {
+                                    $limit: 1,
                                 },
                             ],
+                            as: "individualAssignments",
                         },
-
-                        paidAssignments: 1,
-                        partialAssignments: 1,
-                        pendingAssignments: 1,
-                        overdueAssignments: 1,
                     },
-                },
-            ])
-            : [];
+                    {
+                        $match: {
+                            "individualAssignments.0": {
+                                $exists: true,
+                            },
+                        },
+                    },
+                    {
+                        $group: {
+                            _id: "$user",
+                            totalPaid: {
+                                $sum: "$amount",
+                            },
+                        },
+                    },
+                ]),
 
-        // Map individual financial summaries to table members.
-        const summaryMap = new Map(
-            financialSummaries.map((summary) => [
+                // ========================================
+                // OBLIGATIONS PER MEMBER
+                // Previous + current NOSA years.
+                // Active individual obligations only.
+                // ========================================
+
+                ObligationAssignment.aggregate([
+                    {
+                        $match: {
+                            user: { $in: memberIds },
+                        },
+                    },
+                    {
+                        $lookup: {
+                            from: Obligation.collection.name,
+                            localField: "obligation",
+                            foreignField: "_id",
+                            as: "obligationDetails",
+                        },
+                    },
+                    {
+                        $unwind: "$obligationDetails",
+                    },
+                    {
+                        $match: {
+                            "obligationDetails.category": "individual",
+                            "obligationDetails.isActive": true,
+                            "obligationDetails.year": {
+                                $in: [
+                                    currentYear - 1,
+                                    currentYear,
+                                ],
+                            },
+                        },
+                    },
+                    {
+                        $group: {
+                            _id: "$user",
+
+                            totalAssignments: {
+                                $sum: 1,
+                            },
+
+                            totalDue: {
+                                $sum: {
+                                    $ifNull: ["$amountDue", 0],
+                                },
+                            },
+
+                            outstandingBalance: {
+                                $sum: {
+                                    $max: [
+                                        0,
+                                        {
+                                            $subtract: [
+                                                {
+                                                    $ifNull: [
+                                                        "$amountDue",
+                                                        0,
+                                                    ],
+                                                },
+                                                {
+                                                    $ifNull: [
+                                                        "$amountPaid",
+                                                        0,
+                                                    ],
+                                                },
+                                            ],
+                                        },
+                                    ],
+                                },
+                            },
+                        },
+                    },
+                ]),
+            ]);
+        }
+
+        // ========================================
+        // MAP PAYMENT TOTALS
+        // ========================================
+
+        const paidMap = new Map(
+            paidSummaries.map((summary) => [
+                summary._id.toString(),
+                summary.totalPaid,
+            ])
+        );
+
+        // ========================================
+        // MAP ACTIVE OBLIGATION TOTALS
+        // ========================================
+
+        const obligationMap = new Map(
+            obligationSummaries.map((summary) => [
                 summary._id.toString(),
                 summary,
             ])
         );
+
+        // ========================================
+        // COMBINE MEMBER SUMMARIES
+        // ========================================
+
+        const summaryMap = new Map();
+
+        for (const member of members) {
+            const memberId = member._id.toString();
+
+            const obligationSummary = obligationMap.get(memberId);
+
+            summaryMap.set(memberId, {
+                totalAssignments:
+                    obligationSummary?.totalAssignments || 0,
+
+                totalDue:
+                    obligationSummary?.totalDue || 0,
+
+                totalPaid:
+                    paidMap.get(memberId) || 0,
+
+                outstandingBalance:
+                    obligationSummary?.outstandingBalance || 0,
+            });
+        }
+
+        // ========================================
+        // FORMAT MEMBERS
+        // Preserve existing API response structure.
+        // ========================================
 
         const formattedMembers = members.map((member) => {
             const summary = summaryMap.get(member._id.toString());
@@ -289,43 +601,48 @@ export const getTreasurerMembers = async (req, res) => {
 
                 financialSummary: {
                     totalAssignments: summary?.totalAssignments || 0,
+
                     totalDue: summary?.totalDue || 0,
+
                     totalPaid: summary?.totalPaid || 0,
+
                     outstandingBalance:
                         summary?.outstandingBalance || 0,
 
-                    paidAssignments: summary?.paidAssignments || 0,
-                    partialAssignments:
-                        summary?.partialAssignments || 0,
-                    pendingAssignments:
-                        summary?.pendingAssignments || 0,
-                    overdueAssignments:
-                        summary?.overdueAssignments || 0,
+                    paidAssignments: 0,
+                    partialAssignments: 0,
+                    pendingAssignments: 0,
+                    overdueAssignments: 0,
                 },
             };
         });
 
-        const totals = financialTotals[0] || {
-            totalDue: 0,
-            totalPaid: 0,
-            outstandingBalance: 0,
-        };
+        // ========================================
+        // DASHBOARD TOTALS
+        // ========================================
+
+        const totalCollected =
+            totalCollectedResult[0]?.totalCollected || 0;
+
+        const outstandingBalance =
+            outstandingResult[0]?.outstandingBalance || 0;
+
+        // ========================================
+        // RESPONSE
+        // ========================================
 
         return res.status(200).json({
             success: true,
 
             members: formattedMembers,
 
-            // Dashboard-wide figures. Never affected by table filters.
             dashboardSummary: {
                 totalMembers,
-                totalCollected: totals.totalPaid || 0,
-                outstandingBalance:
-                    totals.outstandingBalance || 0,
+                totalCollected,
+                outstandingBalance,
                 nonFinancialMembersCount,
             },
 
-            // Existing pagination information.
             pagination: {
                 page,
                 limit,
@@ -333,6 +650,7 @@ export const getTreasurerMembers = async (req, res) => {
                 totalPages: Math.ceil(total / limit),
             },
         });
+
     } catch (error) {
         console.error("Get treasurer members error:", error);
 
@@ -342,6 +660,8 @@ export const getTreasurerMembers = async (req, res) => {
         });
     }
 };
+
+
 
 
 export const getTreasurerMemberDetails = async (req, res) => {
@@ -358,10 +678,11 @@ export const getTreasurerMemberDetails = async (req, res) => {
         const member = await User.findOne({
             _id: userId,
             role: { $nin: ["owner"] },
-            status: "active"
-        }).select(
-            "firstName middleName lastName email phone alumniId enrollmentYear graduationYear yearSet chapter status financialStatus"
-        )
+            status: "active",
+        })
+            .select(
+                "firstName middleName lastName email phone alumniId enrollmentYear graduationYear yearSet chapter status financialStatus"
+            )
             .populate("yearSet", "year name")
             .populate("chapter", "name code");
 
@@ -372,11 +693,70 @@ export const getTreasurerMemberDetails = async (req, res) => {
             });
         }
 
+        // ========================================
+        // NOSA YEAR RANGE: PREVIOUS + CURRENT
+        // ========================================
+
+        const currentYear = getCurrentNosaYear();
+
+        const startOfPreviousNosaYear = new Date(
+            `${currentYear - 2}-11-01T00:00:00+01:00`
+        );
+
+        const startOfNextNosaYear = new Date(
+            `${currentYear}-11-01T00:00:00+01:00`
+        );
+
+        // ========================================
+        // ALL MEMBER ASSIGNMENTS
+        // Keep inactive assignments for history.
+        // ========================================
+
         const assignments = await ObligationAssignment.find({
             user: userId,
         })
-            .populate("obligation")
+            .populate({
+                path: "obligation",
+                select:
+                    "name description category amount year dueDate isOptional isActive",
+            })
             .sort({ createdAt: -1 });
+
+        // ========================================
+        // IDENTIFY INDIVIDUAL ASSIGNMENTS
+        // WITHIN PREVIOUS + CURRENT NOSA YEARS
+        // ========================================
+
+        const reportingAssignments = assignments.filter((item) => {
+            const obligation = item.obligation;
+
+            if (!obligation) return false;
+
+            return (
+                obligation.category === "individual" &&
+                obligation.year >= currentYear - 1 &&
+                obligation.year <= currentYear
+            );
+        });
+
+        // Only active obligations contribute to
+        // current outstanding and assignment count.
+
+        const activeAssignments = reportingAssignments.filter(
+            (item) => item.obligation.isActive === true
+        );
+
+        // Inactive assignments remain available
+        // for historical display.
+
+        const inactiveAssignments = assignments.filter(
+            (item) => item.obligation?.isActive === false
+        );
+
+        // ========================================
+        // PAYMENT HISTORY
+        // Return ALL statuses for the drawer.
+        // ========================================
 
         const payments = await Payment.find({
             user: userId,
@@ -385,55 +765,147 @@ export const getTreasurerMemberDetails = async (req, res) => {
                 path: "obligationAssignment",
                 populate: {
                     path: "obligation",
-                    select: "name year dueDate",
+                    select:
+                        "name category year dueDate isActive",
                 },
             })
             .populate({
                 path: "allocations.obligationAssignment",
                 populate: {
                     path: "obligation",
-                    select: "name year dueDate",
+                    select:
+                        "name category year dueDate isActive",
                 },
             })
             .sort({ createdAt: -1 });
 
-        const totalDue = assignments.reduce(
-            (sum, item) => sum + item.amountDue,
+        // ========================================
+        // SUCCESSFUL INDIVIDUAL PAYMENTS
+        // Count each Payment document ONCE.
+        // ========================================
+
+        const reportingAssignmentIds = new Set(
+            reportingAssignments.map((item) => String(item._id))
+        );
+
+        const successfulIndividualPayments = payments.filter((payment) => {
+            if (payment.status !== "successful") return false;
+
+            if (
+                !payment.paidAt ||
+                payment.paidAt < startOfPreviousNosaYear ||
+                payment.paidAt >= startOfNextNosaYear
+            ) {
+                return false;
+            }
+
+            const linkedAssignmentIds = new Set();
+
+            if (payment.obligationAssignment) {
+                linkedAssignmentIds.add(
+                    String(
+                        payment.obligationAssignment._id ||
+                        payment.obligationAssignment
+                    )
+                );
+            }
+
+            for (const allocation of payment.allocations || []) {
+                if (allocation.obligationAssignment) {
+                    linkedAssignmentIds.add(
+                        String(
+                            allocation.obligationAssignment._id ||
+                            allocation.obligationAssignment
+                        )
+                    );
+                }
+            }
+
+            return [...linkedAssignmentIds].some((id) =>
+                reportingAssignmentIds.has(id)
+            );
+        });
+
+        const totalPaid = successfulIndividualPayments.reduce(
+            (sum, payment) => sum + (payment.amount || 0),
             0
         );
 
-        const totalPaid = assignments.reduce(
-            (sum, item) => sum + item.amountPaid,
+        // ========================================
+        // ACTIVE OBLIGATION FINANCIAL SUMMARY
+        // ========================================
+
+        const totalDue = activeAssignments.reduce(
+            (sum, item) => sum + (item.amountDue || 0),
             0
         );
+
+        const outstandingBalance = activeAssignments.reduce(
+            (sum, item) =>
+                sum +
+                Math.max(
+                    0,
+                    (item.amountDue || 0) - (item.amountPaid || 0)
+                ),
+            0
+        );
+
+        const financialSummary = {
+            reportingYears: [
+                currentYear - 1,
+                currentYear,
+            ],
+
+            totalAssignments: activeAssignments.length,
+
+            totalDue,
+
+            totalPaid,
+
+            outstandingBalance,
+
+            paidAssignments: activeAssignments.filter(
+                (item) => item.status === "paid"
+            ).length,
+
+            partialAssignments: activeAssignments.filter(
+                (item) => item.status === "partial"
+            ).length,
+
+            pendingAssignments: activeAssignments.filter(
+                (item) => item.status === "pending"
+            ).length,
+
+            overdueAssignments: activeAssignments.filter(
+                (item) => item.status === "overdue"
+            ).length,
+
+            inactiveAssignments: inactiveAssignments.length,
+        };
+
+        // ========================================
+        // RESPONSE
+        // ========================================
 
         return res.status(200).json({
             success: true,
+
             member,
-            financialSummary: {
-                totalAssignments: assignments.length,
-                totalDue,
-                totalPaid,
-                outstandingBalance: Math.max(0, totalDue - totalPaid),
-                paidAssignments: assignments.filter(
-                    item => item.status === "paid"
-                ).length,
-                partialAssignments: assignments.filter(
-                    item => item.status === "partial"
-                ).length,
-                pendingAssignments: assignments.filter(
-                    item => item.status === "pending"
-                ).length,
-                overdueAssignments: assignments.filter(
-                    item => item.status === "overdue"
-                ).length,
-            },
+
+            financialSummary,
+
+            // All records are returned.
+            // Frontend can separate active and inactive.
             assignments,
+
             payments,
         });
 
     } catch (error) {
-        console.error("Get Treasurer Member Details Error:", error);
+        console.error(
+            "Get Treasurer Member Details Error:",
+            error
+        );
 
         return res.status(500).json({
             success: false,
@@ -687,6 +1159,7 @@ export const recordOfflinePayment = async (req, res) => {
 // GET ALL YEAR SETS WITH FINANCIAL SUMMARY
 // ========================================
 
+
 export const getTreasurerYearSets = async (req, res) => {
     try {
         const {
@@ -698,6 +1171,25 @@ export const getTreasurerYearSets = async (req, res) => {
         const currentPage = Math.max(1, Number(page) || 1);
         const pageLimit = Math.min(100, Math.max(1, Number(limit) || 10));
         const skip = (currentPage - 1) * pageLimit;
+
+        // ========================================
+        // REPORTING PERIOD
+        // ========================================
+
+        const currentYear = getCurrentNosaYear();
+        const previousYear = currentYear - 1;
+
+        const startOfCurrentNosaYear = new Date(
+            `${currentYear - 1}-11-01T00:00:00+01:00`
+        );
+
+        const startOfNextNosaYear = new Date(
+            `${currentYear}-11-01T00:00:00+01:00`
+        );
+
+        // ========================================
+        // SEARCH FILTER
+        // ========================================
 
         const searchFilter = {};
 
@@ -716,7 +1208,13 @@ export const getTreasurerYearSets = async (req, res) => {
         // OVERALL YEAR SET FINANCIAL SUMMARY
         // ========================================
 
-        const [overviewResult, totalAllYearSets] = await Promise.all([
+        const [
+            overviewResult,
+            totalAllYearSets,
+            totalCollectedResult,
+        ] = await Promise.all([
+
+            // Active obligations: previous + current NOSA years
             ObligationAssignment.aggregate([
                 {
                     $match: {
@@ -737,33 +1235,153 @@ export const getTreasurerYearSets = async (req, res) => {
                 {
                     $match: {
                         "obligationDetails.category": "yearSet",
-                        "obligationDetails.isActive": true,
+                        "obligationDetails.year": {
+                            $gte: previousYear,
+                            $lte: currentYear,
+                        },
                     },
                 },
                 {
                     $group: {
                         _id: null,
-                        totalDue: { $sum: "$amountDue" },
-                        totalPaid: { $sum: "$amountPaid" },
-                        totalObligations: { $sum: 1 },
+
+                        totalDue: {
+                            $sum: {
+                                $cond: [
+                                    { $eq: ["$obligationDetails.isActive", true] },
+                                    "$amountDue",
+                                    0,
+                                ],
+                            },
+                        },
+
+                        outstandingBalance: {
+                            $sum: {
+                                $cond: [
+                                    { $eq: ["$obligationDetails.isActive", true] },
+                                    {
+                                        $max: [
+                                            0,
+                                            {
+                                                $subtract: [
+                                                    "$amountDue",
+                                                    "$amountPaid",
+                                                ],
+                                            },
+                                        ],
+                                    },
+                                    0,
+                                ],
+                            },
+                        },
+
+                        totalObligations: {
+                            $sum: {
+                                $cond: [
+                                    { $eq: ["$obligationDetails.isActive", true] },
+                                    1,
+                                    0,
+                                ],
+                            },
+                        },
                     },
                 },
             ]),
 
+            // All registered Year Sets
             YearSet.countDocuments(),
+
+            // ========================================
+            // TOTAL COLLECTED - CURRENT NOSA YEAR
+            // Includes Year Set payments made through
+            // Paystack and manual payments.
+            // Includes active and inactive obligations.
+            // ========================================
+
+            Payment.aggregate([
+                {
+                    $match: {
+                        status: "successful",
+                        paidAt: {
+                            $gte: startOfCurrentNosaYear,
+                            $lt: startOfNextNosaYear,
+                        },
+                    },
+                },
+                {
+                    $lookup: {
+                        from: ObligationAssignment.collection.name,
+                        localField: "obligationAssignment",
+                        foreignField: "_id",
+                        as: "assignment",
+                    },
+                },
+                {
+                    $unwind: {
+                        path: "$assignment",
+                        preserveNullAndEmptyArrays: true,
+                    },
+                },
+                {
+                    $lookup: {
+                        from: Obligation.collection.name,
+                        localField: "assignment.obligation",
+                        foreignField: "_id",
+                        as: "obligation",
+                    },
+                },
+                {
+                    $unwind: {
+                        path: "$obligation",
+                        preserveNullAndEmptyArrays: true,
+                    },
+                },
+                {
+                    $match: {
+                        $or: [
+                            {
+                                yearSet: {
+                                    $exists: true,
+                                    $ne: null,
+                                },
+                            },
+                            {
+                                "assignment.yearSet": {
+                                    $exists: true,
+                                    $ne: null,
+                                },
+                            },
+                            {
+                                "obligation.category": "yearSet",
+                            },
+                        ],
+                    },
+                },
+                {
+                    $group: {
+                        _id: null,
+                        totalCollected: {
+                            $sum: "$amount",
+                        },
+                    },
+                },
+            ]),
         ]);
 
         const overview = overviewResult[0] || {
             totalDue: 0,
-            totalPaid: 0,
+            outstandingBalance: 0,
             totalObligations: 0,
         };
 
-        const outstandingBalance = Math.max(
-            0,
-            overview.totalDue - overview.totalPaid
-        );
+        const totalCollected =
+            totalCollectedResult[0]?.totalCollected || 0;
 
+        // ========================================
+        // OVERVIEW DEBUG LOG
+        // ========================================
+
+       
         // ========================================
         // GET YEAR SETS
         // ========================================
@@ -779,7 +1397,9 @@ export const getTreasurerYearSets = async (req, res) => {
             YearSet.countDocuments(searchFilter),
         ]);
 
-        const yearSetIds = yearSets.map((yearSet) => yearSet._id);
+        const yearSetIds = yearSets.map(
+            (yearSet) => yearSet._id
+        );
 
         // ========================================
         // GET COLLECTIVE ASSIGNMENTS
@@ -806,11 +1426,15 @@ export const getTreasurerYearSets = async (req, res) => {
                 {
                     $match: {
                         "obligation.category": "yearSet",
-                        "obligation.isActive": true,
+                        "obligation.year": {
+                            $gte: previousYear,
+                            $lte: currentYear,
+                        },
                     },
                 },
             ])
             : [];
+
         // ========================================
         // CALCULATE EACH YEAR SET SUMMARY
         // ========================================
@@ -821,7 +1445,11 @@ export const getTreasurerYearSets = async (req, res) => {
                     String(assignment.yearSet) === String(yearSet._id)
             );
 
-            const totalDue = yearSetAssignments.reduce(
+            const activeAssignments = yearSetAssignments.filter(
+                (assignment) => assignment.obligation.isActive === true
+            );
+
+            const totalDue = activeAssignments.reduce(
                 (sum, assignment) =>
                     sum + Number(assignment.amountDue || 0),
                 0
@@ -833,26 +1461,51 @@ export const getTreasurerYearSets = async (req, res) => {
                 0
             );
 
-            const outstandingBalance = Math.max(
-                0,
-                totalDue - totalPaid
+            const outstandingBalance = activeAssignments.reduce(
+                (sum, assignment) =>
+                    sum + Math.max(
+                        0,
+                        Number(assignment.amountDue || 0) -
+                        Number(assignment.amountPaid || 0)
+                    ),
+                0
             );
 
-            const totalObligations = yearSetAssignments.length;
+            const totalObligations = activeAssignments.length;
 
-            const paidObligations = yearSetAssignments.filter(
+            const paidObligations = activeAssignments.filter(
                 (assignment) => assignment.status === "paid"
             ).length;
 
+
+            const currentYearActiveAssignments = yearSetAssignments.filter(
+                (assignment) =>
+                    assignment.obligation.isActive === true &&
+                    assignment.obligation.year === currentYear
+            );
+
+            const currentYearDue = currentYearActiveAssignments.reduce(
+                (sum, assignment) =>
+                    sum + Number(assignment.amountDue || 0),
+                0
+            );
+
+            const currentYearPaid = currentYearActiveAssignments.reduce(
+                (sum, assignment) =>
+                    sum + Number(assignment.amountPaid || 0),
+                0
+            );
+
             const paymentProgress =
-                totalDue > 0
-                    ? Math.min(100, (totalPaid / totalDue) * 100)
+                currentYearDue > 0
+                    ? Math.min(100, (currentYearPaid / currentYearDue) * 100)
                     : 0;
 
             return {
                 ...yearSet,
 
                 financialSummary: {
+                    reportingYears: [previousYear, currentYear],
                     totalDue,
                     totalPaid,
                     outstandingBalance,
@@ -873,10 +1526,11 @@ export const getTreasurerYearSets = async (req, res) => {
             success: true,
 
             overview: {
+                reportingYears: [previousYear, currentYear],
                 totalYearSets: totalAllYearSets,
                 totalDue: overview.totalDue,
-                totalPaid: overview.totalPaid,
-                outstandingBalance,
+                totalPaid: totalCollected,
+                outstandingBalance: overview.outstandingBalance,
                 totalObligations: overview.totalObligations,
             },
 
@@ -899,6 +1553,7 @@ export const getTreasurerYearSets = async (req, res) => {
         });
     }
 };
+
 
 
 
@@ -936,13 +1591,34 @@ export const getTreasurerYearSetDetails = async (req, res) => {
         }
 
         // ========================================
-        // GET COLLECTIVE ASSIGNMENTS
+        // NOSA YEAR RANGE: PREVIOUS + CURRENT
+        // ========================================
+
+        const currentYear = getCurrentNosaYear();
+
+        const previousYear = currentYear - 1;
+
+        const startOfPreviousNosaYear = new Date(
+            `${currentYear - 2}-11-01T00:00:00+01:00`
+        );
+
+        const startOfNextNosaYear = new Date(
+            `${currentYear}-11-01T00:00:00+01:00`
+        );
+
+        // ========================================
+        // GET ALL COLLECTIVE ASSIGNMENTS
+        // Keep inactive assignments for history.
         // ========================================
 
         const assignments = await ObligationAssignment.find({
             yearSet: yearSetId,
         })
-            .populate("obligation")
+            .populate({
+                path: "obligation",
+                select:
+                    "name description category amount year dueDate isOptional isActive",
+            })
             .sort({ createdAt: -1 });
 
         const assignmentIds = assignments.map(
@@ -950,7 +1626,37 @@ export const getTreasurerYearSetDetails = async (req, res) => {
         );
 
         // ========================================
+        // REPORTING ASSIGNMENTS
+        // PREVIOUS + CURRENT NOSA YEARS
+        // ========================================
+
+        const reportingAssignments = assignments.filter((item) => {
+            const obligation = item.obligation;
+
+            if (!obligation) return false;
+
+            return (
+                obligation.category === "yearSet" &&
+                obligation.year >= previousYear &&
+                obligation.year <= currentYear
+            );
+        });
+
+        // ========================================
+        // ACTIVE AND INACTIVE ASSIGNMENTS
+        // ========================================
+
+        const activeAssignments = reportingAssignments.filter(
+            (item) => item.obligation.isActive === true
+        );
+
+        const inactiveAssignments = assignments.filter(
+            (item) => item.obligation?.isActive !== true
+        );
+
+        // ========================================
         // GET YEAR SET PAYMENT HISTORY
+        // Return ALL payment statuses.
         // ========================================
 
         const payments = await Payment.find({
@@ -976,71 +1682,198 @@ export const getTreasurerYearSetDetails = async (req, res) => {
                 path: "obligationAssignment",
                 populate: {
                     path: "obligation",
-                    select: "name year dueDate",
+                    select:
+                        "name category year dueDate isActive",
                 },
             })
             .populate({
                 path: "allocations.obligationAssignment",
                 populate: {
                     path: "obligation",
-                    select: "name year dueDate",
+                    select:
+                        "name category year dueDate isActive",
                 },
             })
             .sort({ createdAt: -1 });
 
         // ========================================
-        // CALCULATE FINANCIAL SUMMARY
+        // SUCCESSFUL COLLECTIVE PAYMENTS
+        // PREVIOUS + CURRENT NOSA YEARS
+        //
+        // Count each Payment document ONCE.
         // ========================================
 
-        const totalDue = assignments.reduce(
+        const reportingAssignmentIds = new Set(
+            reportingAssignments.map(
+                (item) => String(item._id)
+            )
+        );
+
+        const successfulCollectivePayments = payments.filter(
+            (payment) => {
+                if (payment.status !== "successful") {
+                    return false;
+                }
+
+                if (
+                    !payment.paidAt ||
+                    payment.paidAt < startOfPreviousNosaYear ||
+                    payment.paidAt >= startOfNextNosaYear
+                ) {
+                    return false;
+                }
+
+                const linkedAssignmentIds = new Set();
+
+                if (payment.obligationAssignment) {
+                    linkedAssignmentIds.add(
+                        String(
+                            payment.obligationAssignment._id ||
+                            payment.obligationAssignment
+                        )
+                    );
+                }
+
+                for (const allocation of payment.allocations || []) {
+                    if (allocation.obligationAssignment) {
+                        linkedAssignmentIds.add(
+                            String(
+                                allocation.obligationAssignment._id ||
+                                allocation.obligationAssignment
+                            )
+                        );
+                    }
+                }
+
+                return [...linkedAssignmentIds].some((id) =>
+                    reportingAssignmentIds.has(id)
+                );
+            }
+        );
+
+        const totalPaid = successfulCollectivePayments.reduce(
+            (sum, payment) =>
+                sum + Number(payment.amount || 0),
+            0
+        );
+
+        // ========================================
+        // ACTIVE OBLIGATION FINANCIAL SUMMARY
+        // ========================================
+
+        const totalDue = activeAssignments.reduce(
             (sum, item) =>
                 sum + Number(item.amountDue || 0),
             0
         );
 
-        const totalPaid = assignments.reduce(
+        const outstandingBalance = activeAssignments.reduce(
+            (sum, item) =>
+                sum + Math.max(
+                    0,
+                    Number(item.amountDue || 0) -
+                    Number(item.amountPaid || 0)
+                ),
+            0
+        );
+
+        // ========================================
+        // CURRENT NOSA YEAR PAYMENT PROGRESS
+        // Active obligations ONLY.
+        // ========================================
+
+        const currentYearActiveAssignments = activeAssignments.filter(
+            (item) => item.obligation.year === currentYear
+        );
+
+        const currentYearDue = currentYearActiveAssignments.reduce(
+            (sum, item) =>
+                sum + Number(item.amountDue || 0),
+            0
+        );
+
+        const currentYearPaid = currentYearActiveAssignments.reduce(
             (sum, item) =>
                 sum + Number(item.amountPaid || 0),
             0
         );
 
-        const outstandingBalance = Math.max(
-            0,
-            totalDue - totalPaid
-        );
+        const paymentProgress = currentYearDue > 0
+            ? Math.min(
+                100,
+                (currentYearPaid / currentYearDue) * 100
+            )
+            : 0;
+
+        // ========================================
+        // FINANCIAL SUMMARY
+        // ========================================
 
         const financialSummary = {
-            totalAssignments: assignments.length,
+            reportingYears: [
+                previousYear,
+                currentYear,
+            ],
+
+            totalAssignments: activeAssignments.length,
 
             totalDue,
+
             totalPaid,
+
             outstandingBalance,
 
-            paidAssignments: assignments.filter(
+            paidAssignments: activeAssignments.filter(
                 (item) => item.status === "paid"
             ).length,
 
-            partialAssignments: assignments.filter(
+            partialAssignments: activeAssignments.filter(
                 (item) => item.status === "partial"
             ).length,
 
-            pendingAssignments: assignments.filter(
+            pendingAssignments: activeAssignments.filter(
                 (item) => item.status === "pending"
             ).length,
 
-            overdueAssignments: assignments.filter(
+            overdueAssignments: activeAssignments.filter(
                 (item) => item.status === "overdue"
             ).length,
 
-            paymentProgress: totalDue > 0
-                ? Number(
-                    Math.min(
-                        100,
-                        (totalPaid / totalDue) * 100
-                    ).toFixed(2)
-                )
-                : 0,
+            inactiveAssignments: inactiveAssignments.length,
+
+            currentYearDue,
+            currentYearPaid,
+
+            paymentProgress: Number(
+                paymentProgress.toFixed(2)
+            ),
         };
+
+        // ========================================
+        // FORMAT ASSIGNMENTS
+        // Preserve inactive records.
+        // ========================================
+
+        const formattedAssignments = assignments.map((item) => {
+            const isActive = item.obligation?.isActive === true;
+
+            const balance = Math.max(
+                0,
+                Number(item.amountDue || 0) -
+                Number(item.amountPaid || 0)
+            );
+
+            return {
+                ...item.toObject(),
+
+                isActive,
+                isInactive: !isActive,
+
+                balance,
+
+                canRecordPayment: isActive && balance > 0,
+            };
+        });
 
         // ========================================
         // RESPONSE
@@ -1053,7 +1886,7 @@ export const getTreasurerYearSetDetails = async (req, res) => {
 
             financialSummary,
 
-            assignments,
+            assignments: formattedAssignments,
 
             payments,
         });
@@ -1070,6 +1903,7 @@ export const getTreasurerYearSetDetails = async (req, res) => {
         });
     }
 };
+
 
 
 

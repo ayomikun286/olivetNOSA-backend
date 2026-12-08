@@ -7,6 +7,20 @@ import { queueEmail } from "./emailQueue.service.js";
 import { buildObligationEmail } from "../utils/Mail-template/obligation.template.js";
 
 export const queueObligationEmails = async (obligation) => {
+
+        if (process.env.OBLIGATION_EMAILS_ENABLED !== "true") {
+        console.log("Obligation emails are temporarily paused.");
+
+        return {
+            paused: true,
+            totalRecipients: 0,
+            queued: 0,
+            duplicates: 0,
+            failed: 0,
+        };
+    }
+
+
     const frontendUrl = process.env.FRONTEND_URL?.replace(/\/+$/, "");
 
     if (!frontendUrl) {

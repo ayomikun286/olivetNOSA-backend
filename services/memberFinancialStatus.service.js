@@ -2,10 +2,10 @@ import Obligation from "../models/Obligation.js";
 import ObligationAssignment from "../models/ObligationAssignment.js";
 import User from "../models/User.js";
 import { createAuditLog } from "./auditLog.service.js";
-
+import {getCurrentNosaYear} from "../utils/nosaYear.js";
 export const updateMemberFinancialStatus = async (
   userId,
-  year = new Date().getFullYear(),
+  year = getCurrentNosaYear(),
   session = null,
   {
     actor = null,

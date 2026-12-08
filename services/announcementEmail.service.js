@@ -7,9 +7,6 @@ export const queueAnnouncementEmails = async (announcement) => {
         status: "active",
         role: {
             $nin: [
-                "superAdmin",
-                "treasurer",
-                "secretary",
                 "owner",
             ],
         },
