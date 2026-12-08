@@ -6,6 +6,7 @@ import {
   getObligation,
   updateObligation,
   toggleObligationStatus,
+  deleteInactiveObligation,
 
 } from "../controller/obligationController.js";
 
@@ -50,6 +51,17 @@ router.patch(
   requireRole("admin", "superAdmin", "owner"),
   toggleObligationStatus
 );
+
+// ========================================
+// DELETE INACTIVE OBLIGATION
+// ========================================
+
+router.delete(
+  "/:id",
+  requireRole("admin", "superAdmin", "owner"),
+  deleteInactiveObligation
+);
+
 
 
 

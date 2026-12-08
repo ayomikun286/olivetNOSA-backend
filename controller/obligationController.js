@@ -1,6 +1,8 @@
+import mongoose from "mongoose";
 import Obligation from "../models/Obligation.js";
 import ObligationAssignment from "../models/ObligationAssignment.js";
 import { getCurrentNosaYear } from "../utils/nosaYear.js";
+import Payment from "../models/Payment.js";
 
 import {
   assignIndividualObligationToMembers,
@@ -190,7 +192,7 @@ export const createObligation = async (req, res) => {
       // EMAIL NOTIFICATIONS THROUGH THE QUEUE
       const emailQueueResult = await queueObligationEmails(obligation);
 
-      console.log("Obligation email queue result:", emailQueueResult);
+      
 
     } catch (notificationError) {
       console.error(
@@ -716,4 +718,186 @@ export const runDailyMembershipJob = async (req, res) => {
       message: "Daily membership job failed.",
     });
   }
+};
+
+
+
+
+
+
+
+
+
+
+export const deleteInactiveObligation = async (req, res) => {
+    const session = await mongoose.startSession();
+
+    try {
+
+
+       const obligationId = req.params.id;
+
+        // ========================================
+        // VALIDATE OBLIGATION ID
+        // ========================================
+
+        if (!mongoose.Types.ObjectId.isValid(obligationId)) {
+            return res.status(400).json({
+                success: false,
+                message: "Invalid obligation ID.",
+            });
+        }
+
+        let result = null;
+
+        await session.withTransaction(async () => {
+
+            // ========================================
+            // FIND OBLIGATION
+            // ========================================
+
+            const obligation = await Obligation.findById(obligationId)
+                .session(session);
+
+            if (!obligation) {
+                const error = new Error("Obligation not found.");
+                error.statusCode = 404;
+                throw error;
+            }
+
+            // ========================================
+            // ONLY INACTIVE OBLIGATIONS CAN BE DELETED
+            // ========================================
+
+            if (obligation.isActive) {
+                const error = new Error(
+                    "Only inactive obligations can be deleted."
+                );
+                error.statusCode = 400;
+                throw error;
+            }
+
+            // ========================================
+            // FIND ALL ASSIGNMENTS
+            // ========================================
+
+            const assignments = await ObligationAssignment.find({
+                obligation: obligation._id,
+            })
+                .select("_id amountPaid")
+                .session(session);
+
+            const assignmentIds = assignments.map(
+                (assignment) => assignment._id
+            );
+
+            // ========================================
+            // CHECK ASSIGNMENT PAYMENT HISTORY
+            // ========================================
+
+            const hasPaidAssignment = assignments.some(
+                (assignment) => assignment.amountPaid > 0
+            );
+
+            if (hasPaidAssignment) {
+                const error = new Error(
+                    "This obligation cannot be deleted because its assignments contain payment history."
+                );
+                error.statusCode = 400;
+                throw error;
+            }
+
+            // ========================================
+            // CHECK PAYMENT RECORDS
+            // ========================================
+
+            const existingPayment = await Payment.findOne({
+                $or: [
+                    {
+                        obligationAssignment: {
+                            $in: assignmentIds,
+                        },
+                    },
+                    {
+                        "allocations.obligationAssignment": {
+                            $in: assignmentIds,
+                        },
+                    },
+                ],
+            })
+                .select("_id status")
+                .session(session);
+
+            if (existingPayment) {
+                const error = new Error(
+                    "This obligation cannot be deleted because payment records are associated with it."
+                );
+                error.statusCode = 400;
+                throw error;
+            }
+
+            // ========================================
+            // DELETE EMPTY ASSIGNMENTS
+            // ========================================
+
+            const deletedAssignments =
+                await ObligationAssignment.deleteMany(
+                    { obligation: obligation._id },
+                    { session }
+                );
+
+            // ========================================
+            // DELETE OBLIGATION
+            // ========================================
+
+            await Obligation.deleteOne(
+                { _id: obligation._id },
+                { session }
+            );
+
+            // ========================================
+// AUDIT LOG
+// ========================================
+
+await createAuditLog({
+    actor: req.user._id,
+    action: "obligation.deleted",
+    resource: "Obligation",
+    resourceId: obligation._id,
+    details: {
+        name: obligation.name,
+        category: obligation.category,
+        amount: obligation.amount,
+        year: obligation.year,
+        deletedAssignments: deletedAssignments.deletedCount,
+        reason: "Inactive obligation with no payment history.",
+    },
+    req,
+});
+
+            result = {
+                obligationId: obligation._id,
+                category: obligation.category,
+                deletedAssignments: deletedAssignments.deletedCount,
+            };
+        });
+
+        return res.status(200).json({
+            success: true,
+            message: "Inactive obligation deleted successfully.",
+            data: result,
+        });
+
+    } catch (error) {
+        console.error("Delete inactive obligation error:", error);
+
+        return res.status(error.statusCode || 500).json({
+            success: false,
+            message:
+                error.message || "Failed to delete inactive obligation.",
+        });
+
+    } finally {
+        await session.endSession();
+    }
 };
