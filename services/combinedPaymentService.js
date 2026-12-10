@@ -180,6 +180,40 @@ export const completeSuccessfulCombinedPayment = async (
         })
       }
 
+
+      // Save newly submitted Insurance details after successful payment.
+const pendingInsuranceDetails =
+  payment.metadata?.insuranceDetails;
+
+if (pendingInsuranceDetails?.nin && pendingInsuranceDetails?.dob) {
+  const insuranceUpdate = await User.updateOne(
+  {
+    _id: payment.user,
+    "insuranceDetails.isProvided": { $ne: true },
+  },
+  {
+    $set: {
+      "insuranceDetails.nin": pendingInsuranceDetails.nin,
+      "insuranceDetails.dob": pendingInsuranceDetails.dob,
+      "insuranceDetails.isProvided": true,
+    },
+  },
+  { session }
+);
+
+if (insuranceUpdate.modifiedCount !== 1) {
+  throw new Error(
+    "Unable to save the member's Insurance details."
+  );
+}
+
+  // Remove temporary sensitive data from the Payment record.
+  delete payment.metadata.insuranceDetails;
+  payment.markModified("metadata");
+}
+
+
+
       payment.status = 'successful'
       payment.paidAt = new Date()
 

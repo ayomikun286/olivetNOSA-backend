@@ -205,16 +205,7 @@ export const assignIndividualObligationToMembers = async (
   }
 
 
-  console.log("Eligible members for obligation:", members.length);
-
-  console.log(
-    members.map((member) => ({
-      id: member._id,
-      role: member.role,
-      status: member.status,
-      isEmailVerified: member.isEmailVerified,
-    }))
-  );
+  
 
   const memberIds = members.map(
     (member) => member._id

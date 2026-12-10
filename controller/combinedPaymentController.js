@@ -18,6 +18,9 @@ import {
     handlePaymentVerificationMismatch,
 } from "../services/paymentService.js";
 
+import User from "../models/User.js";
+import validateInsuranceDetails from "../utils/validateInsuranceDetails.js";
+import encryptInsuranceData from "../utils/encryptInsuranceData.js";
 
 /**
  * Initialize one Paystack transaction for multiple obligation assignments.
@@ -35,7 +38,7 @@ export const initializeCombinedPayment = async (req, res) => {
 
     try {
         const userId = req.user._id;
-        const { obligationAssignmentIds } = req.body;
+        const { obligationAssignmentIds, insuranceDetails, } = req.body;
 
         // Validate the selected assignments.
         if (
@@ -178,6 +181,100 @@ export const initializeCombinedPayment = async (req, res) => {
             }
         }
 
+
+
+        // ========================================
+        // INSURANCE DETAILS
+        // ========================================
+
+        let pendingInsuranceMetadata = null;
+
+        const hasInsuranceSelected = assignments.some(
+            (assignment) =>
+                (
+                    assignment.obligation.name ||
+                    assignment.obligation.title ||
+                    ""
+                ).trim().toLowerCase() === "insurance"
+        );
+
+
+        if (hasInsuranceSelected) {
+    const insuranceAssignment = assignments.find(
+        (assignment) =>
+            (
+                assignment.obligation.name ||
+                assignment.obligation.title ||
+                ""
+            ).trim().toLowerCase() === "insurance"
+    );
+
+    if (
+        insuranceAssignment.obligation.category !== "individual" ||
+        String(insuranceAssignment.user) !== String(userId)
+    ) {
+        return res.status(400).json({
+            success: false,
+            message: "Insurance payment must belong to the individual member.",
+        });
+    }
+}
+
+        // Reject insurance details when Insurance was not selected.
+        if (!hasInsuranceSelected && insuranceDetails !== undefined) {
+            return res.status(400).json({
+                success: false,
+                message: "Insurance details can only be submitted when Insurance is selected.",
+            });
+        }
+
+        if (hasInsuranceSelected) {
+            // Retrieve the member's existing insurance details.
+            const user = await User.findById(userId).select(
+                "+insuranceDetails.nin +insuranceDetails.dob"
+            );
+
+            if (!user) {
+                return res.status(404).json({
+                    success: false,
+                    message: "Member not found.",
+                });
+            }
+
+            const hasSavedInsuranceDetails = Boolean(
+                user.insuranceDetails?.isProvided &&
+                user.insuranceDetails?.nin &&
+                user.insuranceDetails?.dob
+            );
+
+            // Only collect details when they have not been saved before.
+            if (!hasSavedInsuranceDetails) {
+                let validatedDetails;
+
+                try {
+                    validatedDetails = validateInsuranceDetails(
+                        insuranceDetails || {}
+                    );
+                } catch (validationError) {
+                    return res.status(400).json({
+                        success: false,
+                        message: validationError.message,
+                    });
+                }
+
+                // Encrypt details before temporary storage.
+                pendingInsuranceMetadata = {
+                    nin: encryptInsuranceData(validatedDetails.nin),
+                    dob: encryptInsuranceData(
+                        validatedDetails.dob.toISOString()
+                    ),
+                };
+            }
+        }
+
+
+
+
         // Calculate the outstanding balance for each assignment.
         const allocations = [];
         let totalAmount = 0;
@@ -249,6 +346,10 @@ export const initializeCombinedPayment = async (req, res) => {
                         assignment.obligation.title ||
                         "Obligation"
                 ),
+
+                ...(pendingInsuranceMetadata && {
+                    insuranceDetails: pendingInsuranceMetadata,
+                }),
             },
         });
 

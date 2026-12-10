@@ -2323,7 +2323,7 @@ export const Login = async (req, res) => {
 
 export const getCurrentUser = async (req, res) => {
   const user = await User.findById(req.user.id)
-    .select("-password")
+    .select("-password +insuranceDetails.nin +insuranceDetails.dob")
     .populate("chapter", "_id name code country leader")
     .populate("yearSet", "_id year name leader");
 
@@ -2353,6 +2353,11 @@ export const getCurrentUser = async (req, res) => {
     graduationYear: user.graduationYear,
     isEmailVerified: user.isEmailVerified,
     memberStatus: user.status,
+    hasInsuranceDetails: Boolean(
+    user.insuranceDetails?.isProvided &&
+    user.insuranceDetails?.nin &&
+    user.insuranceDetails?.dob
+),
     role: user.role,
     phone: user.phone,
     alumniId: user.alumniId,

@@ -31,11 +31,11 @@ const userSchema = new mongoose.Schema(
       required: false,
       lowercase: true,
       trim: true,
-      default:null,
+      default: null,
       maxlength: 150,
     },
 
-    
+
     alumniId: {
       type: String,
       unique: true,
@@ -398,6 +398,20 @@ const userSchema = new mongoose.Schema(
     },
 
 
+   insuranceDetails: {
+  nin: {
+    type: String,
+    select: false,
+  },
+  dob: {
+    type: String,
+    select: false,
+},
+  isProvided: {
+    type: Boolean,
+    default: false,
+  },
+},
     // ========================================
     // ACCOUNT STATUS & ROLE
     // ========================================
@@ -567,11 +581,11 @@ userSchema.index({ yearSet: 1 });
 userSchema.index({ chapter: 1 });
 
 userSchema.index(
-  {email:1},
+  { email: 1 },
   {
-    unique:true,
-    partialFilterExpression:{
-      email:{$type: "string"}
+    unique: true,
+    partialFilterExpression: {
+      email: { $type: "string" }
     }
   }
 );
