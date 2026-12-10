@@ -52,6 +52,8 @@ import {
   deleteAlbum,
 } from "../controller/admin/album.controller.js";
 
+import { getInsuranceRecords ,getInsuranceRecordDetails, } from "../controller/admin/insurance.controller.js";
+
 import {
   getEmailQueueSummary,
   getAdminEmailJobs,
@@ -1559,4 +1561,23 @@ router.patch(
   retryUncertainEmailJob
 );
 
+
+
+
+// insurance records route for admin and treasurer
+
+
+router.get(
+  "/insurance",
+  protect,
+  requireRole("treasurer", "superAdmin"),
+  getInsuranceRecords
+);
+
+router.get(
+  "/insurance/:userId",
+  protect,
+  requireRole("treasurer", "superAdmin"),
+  getInsuranceRecordDetails
+);
 export default router;
