@@ -85,7 +85,7 @@ export const initializeCombinedPayment = async (req, res) => {
             _id: { $in: uniqueIds },
         }).populate({
             path: "obligation",
-            select: "name title category year description isActive",
+            select: "name title category year description isActive isOptional",
         });
 
         if (assignments.length !== uniqueIds.length) {
@@ -183,95 +183,74 @@ export const initializeCombinedPayment = async (req, res) => {
 
 
 
-        // ========================================
-        // INSURANCE DETAILS
-        // ========================================
+       // ========================================
+// INSURANCE DETAILS
+// ========================================
 
-        let pendingInsuranceMetadata = null;
+let pendingInsuranceMetadata = null;
 
-        const hasInsuranceSelected = assignments.some(
-            (assignment) =>
-                (
-                    assignment.obligation.name ||
-                    assignment.obligation.title ||
-                    ""
-                ).trim().toLowerCase() === "insurance"
-        );
+// Only selected individual optional obligations trigger
+// the collection of insurance details.
+const hasOptionalIndividualSelected = assignments.some(
+    (assignment) =>
+        assignment.obligation.category === "individual" &&
+        assignment.obligation.isOptional === true
+);
 
-
-        if (hasInsuranceSelected) {
-    const insuranceAssignment = assignments.find(
-        (assignment) =>
-            (
-                assignment.obligation.name ||
-                assignment.obligation.title ||
-                ""
-            ).trim().toLowerCase() === "insurance"
-    );
-
-    if (
-        insuranceAssignment.obligation.category !== "individual" ||
-        String(insuranceAssignment.user) !== String(userId)
-    ) {
-        return res.status(400).json({
-            success: false,
-            message: "Insurance payment must belong to the individual member.",
-        });
-    }
+// Reject insurance details when no individual optional
+// obligation has been selected.
+if (
+    !hasOptionalIndividualSelected &&
+    insuranceDetails !== undefined
+) {
+    return res.status(400).json({
+        success: false,
+        message: "Insurance details can only be submitted with an optional individual obligation.",
+    });
 }
 
-        // Reject insurance details when Insurance was not selected.
-        if (!hasInsuranceSelected && insuranceDetails !== undefined) {
+if (hasOptionalIndividualSelected) {
+    const user = await User.findById(userId).select(
+        "+insuranceDetails.nin +insuranceDetails.dob"
+    );
+
+    if (!user) {
+        return res.status(404).json({
+            success: false,
+            message: "Member not found.",
+        });
+    }
+
+    const hasSavedInsuranceDetails = Boolean(
+        user.insuranceDetails?.isProvided &&
+        user.insuranceDetails?.nin &&
+        user.insuranceDetails?.dob
+    );
+
+    // Only collect details when they have not been saved before.
+    if (!hasSavedInsuranceDetails) {
+        let validatedDetails;
+
+        try {
+            validatedDetails = validateInsuranceDetails(
+                insuranceDetails || {}
+            );
+        } catch (validationError) {
             return res.status(400).json({
                 success: false,
-                message: "Insurance details can only be submitted when Insurance is selected.",
+                message: validationError.message,
             });
         }
 
-        if (hasInsuranceSelected) {
-            // Retrieve the member's existing insurance details.
-            const user = await User.findById(userId).select(
-                "+insuranceDetails.nin +insuranceDetails.dob"
-            );
-
-            if (!user) {
-                return res.status(404).json({
-                    success: false,
-                    message: "Member not found.",
-                });
-            }
-
-            const hasSavedInsuranceDetails = Boolean(
-                user.insuranceDetails?.isProvided &&
-                user.insuranceDetails?.nin &&
-                user.insuranceDetails?.dob
-            );
-
-            // Only collect details when they have not been saved before.
-            if (!hasSavedInsuranceDetails) {
-                let validatedDetails;
-
-                try {
-                    validatedDetails = validateInsuranceDetails(
-                        insuranceDetails || {}
-                    );
-                } catch (validationError) {
-                    return res.status(400).json({
-                        success: false,
-                        message: validationError.message,
-                    });
-                }
-
-                // Encrypt details before temporary storage.
-                pendingInsuranceMetadata = {
-                    nin: encryptInsuranceData(validatedDetails.nin),
-                    dob: encryptInsuranceData(
-                        validatedDetails.dob.toISOString()
-                    ),
-                };
-            }
-        }
-
+        // Encrypt details before temporary storage.
+        pendingInsuranceMetadata = {
+            nin: encryptInsuranceData(validatedDetails.nin),
+            dob: encryptInsuranceData(
+                validatedDetails.dob.toISOString()
+            ),
+        };
+    }
+}
 
 
 
